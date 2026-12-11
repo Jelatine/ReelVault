@@ -32,7 +32,7 @@ test('downloadM3u creates a playlist file download', () => {
   const anchor = { click: vi.fn(), download: '', href: '' }
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:playlist')
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
-  vi.spyOn(document, 'createElement').mockReturnValue(anchor as HTMLAnchorElement)
+  vi.spyOn(document, 'createElement').mockReturnValue(anchor as unknown as HTMLAnchorElement)
   downloadM3u('my/clip', 'https://host/play')
   expect(anchor.download).toBe('my_clip.m3u')
   expect(anchor.click).toHaveBeenCalled()
@@ -51,7 +51,7 @@ test('openExternalPlay mints a token then downloads m3u', async () => {
   const anchor = { click: vi.fn(), download: '', href: '' }
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
-  vi.spyOn(document, 'createElement').mockReturnValue(anchor as HTMLAnchorElement)
+  vi.spyOn(document, 'createElement').mockReturnValue(anchor as unknown as HTMLAnchorElement)
   await openExternalPlay('vid', 'Title', 'm3u')
   expect(api.post).toHaveBeenCalledWith('/api/videos/vid/external-play')
   expect(anchor.click).toHaveBeenCalled()
