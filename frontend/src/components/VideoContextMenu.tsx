@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import type { Video } from '../lib/types'
 import ContextMenu from './ContextMenu'
+import { ExternalPlayMenuItems } from './ExternalPlayMenu'
 import { useVideoRefresh, type MenuPosition } from '../lib/context-menu'
 import VideoActionForm, { type VideoAction } from './VideoActionForm'
 import { confirmAction, promptText } from './prompt'
@@ -40,6 +41,8 @@ export default function VideoContextMenu({ video, position, close }: { video: Vi
     <Menu.Item onClick={() => edit('tags', tr("视频标签"))}>{tr("添加标签")}</Menu.Item>
     <Menu.Item onClick={() => edit('rating', tr("视频评分"))}>{tr("评分")}</Menu.Item>
     <Menu.Item component="a" href={video.download_url}>{tr("下载原文件")}</Menu.Item>
+    <Menu.Label>{tr("用本地播放器打开")}</Menu.Label>
+    <ExternalPlayMenuItems video={video} onDone={close} />
     <Menu.Divider />
     <Menu.Item color="red" onClick={remove}>{tr("删除")}</Menu.Item>
   </ContextMenu>

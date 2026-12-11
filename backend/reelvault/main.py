@@ -26,6 +26,7 @@ from .api import (
     collections,
     dashboard,
     duplicates,
+    external_play,
     folders,
     history,
     hls,
@@ -396,6 +397,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         jobs.router,
         system.router,
         locations.router,
+        external_play.auth_router,
+        external_play.public_router,
     ):
         app.include_router(r)
 

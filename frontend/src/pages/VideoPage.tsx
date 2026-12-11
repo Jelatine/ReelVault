@@ -47,6 +47,7 @@ import BookmarkPanel from '../components/BookmarkPanel'
 import { useBookmarks } from '../lib/bookmarks'
 import EditHistory from '../components/EditHistory'
 import HlsPanel from '../components/HlsPanel'
+import { ExternalPlayButton } from '../components/ExternalPlayMenu'
 import IntegrityAlert from '../components/IntegrityAlert'
 import PlaybackCachePanel from '../components/PlaybackCachePanel'
 import { usePlaybackCache } from '../lib/playback-cache'
@@ -243,6 +244,7 @@ function InfoPanel({ video }: { video: Video }) {
       )}
       <Group gap="xs">
         <Button component="a" href={video.download_url} variant="light" leftSection={<IconDownload size={16} />}>{tr("下载原文件")}</Button>
+        <ExternalPlayButton video={video} />
         {video.deleted_at ? (
           <Button variant="light" leftSection={<IconRestore size={16} />} onClick={restore}>{tr("恢复")}</Button>
         ) : null}
