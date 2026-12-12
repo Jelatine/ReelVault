@@ -26,6 +26,13 @@ def test_loopback_grants(tmp_path):
                 assert (await client.get(url + "x")).status_code == 403
                 response = await client.get(url)
                 assert response.content == b"movie"
+                for value, expected in [("0-0", b"m"), ("2-", b"vie"), ("-2", b"ie")]:
+                    part = await client.get(url, headers={"Range": "bytes=" + value})
+                    assert part.status_code == 206 and part.content == expected
+                head = await client.head(url, headers={"Range": "bytes=1-2"})
+                assert head.headers["Content-Range"] == "bytes 1-2/5" and not head.content
+                bad = await client.get(url, headers={"Range": "bytes=5-"})
+                assert bad.status_code == 416 and bad.headers["Content-Range"] == "bytes */5"
                 assert response.headers["Access-Control-Allow-Origin"] == ORIGIN
         finally:
             await server.stop()

@@ -104,18 +104,112 @@ fn handle(mut socket: TcpStream, sessions: &Sessions) -> io::Result<()> {
         Some("GET" | "HEAD") => (),
         _ => return write!(socket,"HTTP/1.1 405 Method Not Allowed\r\n{cors}Allow: GET, HEAD, OPTIONS\r\nContent-Length: 0\r\n\r\n")
     }
-    write!(
-        socket,
-        "HTTP/1.1 200 OK\r\n{cors}Content-Type: {}\r\nContent-Length: {}\r\n\r\n",
-        session.mime, session.size
-    )?;
+    let size = session.size;
+    let (status, start, end) = match header("Range").filter(|_| header("If-Range").is_none()) {
+        Some(value) if value.starts_with("bytes=") && !value.contains(',') => {
+            let Some((start, end)) = byte_range(&value[6..], size) else {
+                return write!(socket,"HTTP/1.1 416 Range Not Satisfiable\r\n{cors}Content-Range: bytes */{size}\r\nContent-Length: 0\r\n\r\n");
+            };
+            (
+                format!(
+                    "206 Partial Content\r\nContent-Range: bytes {start}-{}/{size}",
+                    end - 1
+                ),
+                start,
+                end,
+            )
+        }
+        _ => ("200 OK".into(), 0, size),
+    };
+    write!(socket,"HTTP/1.1 {status}\r\n{cors}Accept-Ranges: bytes\r\nContent-Type: {}\r\nContent-Length: {}\r\n\r\n",session.mime,end-start)?;
     if req.method == Some("GET") {
-        transfer(&session.file, &mut socket, 0, session.size)?;
+        transfer(&session.file, &mut socket, start, end)?;
     }
     Ok(())
 }
 
+// Exclusive end. Only cap open-ended browser requests, preserving explicit spans.
+fn byte_range(value: &str, size: u64) -> Option<(u64, u64)> {
+    let (first, last) = value.split_once('-')?;
+    let number = |s: &str| {
+        s.bytes()
+            .all(|x| x.is_ascii_digit())
+            .then(|| s.parse::<u64>().ok())
+            .flatten()
+    };
+    if first.is_empty() {
+        let count = number(last)?;
+        return (count > 0).then_some((size.saturating_sub(count), size));
+    }
+    let start = number(first)?;
+    let end = if last.is_empty() {
+        start.saturating_add(8 * 1024 * 1024)
+    } else {
+        number(last)?.saturating_add(1)
+    }
+    .min(size);
+    (start < end).then_some((start, end))
+}
+
+// Explicit offsets keep concurrent ranges independent on the same file handle.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn send_file(file: &File, socket: &TcpStream, offset: u64, len: usize) -> io::Result<usize> {
+    use std::os::fd::AsRawFd;
+    let input = file.as_raw_fd();
+    let output = socket.as_raw_fd();
+    #[cfg(target_os = "linux")]
+    {
+        let mut pos = offset as libc::off_t;
+        // SAFETY: live descriptors, valid offset pointer and bounded byte count.
+        let n = unsafe { libc::sendfile(output, input, &mut pos, len) };
+        if n < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(n as usize)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut count = len as libc::off_t;
+        // SAFETY: both descriptors live for this call. No header/trailer buffers.
+        let result = unsafe {
+            libc::sendfile(
+                input,
+                output,
+                offset as libc::off_t,
+                &mut count,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if result != 0 && count == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(count as usize)
+    }
+}
+
 fn transfer(file: &File, socket: &mut TcpStream, mut offset: u64, end: u64) -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    while offset < end {
+        let len = (end - offset).min(1024 * 1024) as usize;
+        match send_file(file, socket, offset, len) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => offset += n as u64,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e)
+                if matches!(
+                    e.raw_os_error(),
+                    Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP)
+                ) =>
+            {
+                break
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    if offset == end {
+        return Ok(());
+    }
     let mut buf = vec![0; 256 * 1024];
     while offset < end {
         let len = (end - offset).min(buf.len() as u64) as usize;
