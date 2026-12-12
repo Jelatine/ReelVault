@@ -34,3 +34,26 @@ def test_disconnect_stops_file_response(tmp_path: Path, headers: list[tuple[byte
         assert chunks == 1
 
     asyncio.run(run())
+
+
+def test_disconnect_interrupts_blocked_range_send(tmp_path: Path) -> None:
+    path = tmp_path / "movie.mp4"
+    path.write_bytes(bytes(4 * PlaybackFileResponse.chunk_size))
+
+    async def run() -> None:
+        blocked = asyncio.Event()
+
+        async def receive() -> Message:
+            await blocked.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: Message) -> None:
+            if message["type"] == "http.response.body":
+                blocked.set()
+                await asyncio.Event().wait()
+
+        scope = {"type": "http", "method": "GET", "headers": [(b"range", b"bytes=1-")]}
+        await asyncio.wait_for(PlaybackFileResponse(path)(scope, receive, send), timeout=2)
+        assert blocked.is_set()
+
+    asyncio.run(run())

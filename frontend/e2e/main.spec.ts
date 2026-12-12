@@ -1308,3 +1308,33 @@ test('设置分类深链接、跨分类搜索和手机视频库空状态', async
   await expect(page.getByText('没有匹配的搜索结果')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
+
+test('连续点击进度条只执行最后一次跳转', async ({ page }) => {
+  await login(page)
+  const sample = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i',
+    'testsrc2=size=320x240:rate=25:duration=20', '-c:v', 'libx264', '-g', '25',
+    '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'], { maxBuffer: 10_000_000 })
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '上传', exact: true }).click()])
+  const completed = page.waitForResponse((r) => r.url().endsWith('/complete') && r.request().method() === 'POST')
+  await selectUpload(page, chooser, { name: 'rapid-seek.mp4', mimeType: 'video/mp4', buffer: sample })
+  const video = await (await completed).json()
+  const url = `/api/videos/${video.id}`
+  await expect.poll(async () => (await (await page.request.get(url)).json()).status).toBe('ready')
+  await page.goto(`/videos/${video.id}`)
+  const media = page.locator('video').first()
+  await expect.poll(() => media.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
+  await media.evaluate((v: HTMLVideoElement) => {
+    v.pause()
+    v.dataset.seeks = '0'
+    v.addEventListener('seeking', () => { v.dataset.seeks = String(Number(v.dataset.seeks) + 1) })
+  })
+  const slider = page.locator('[data-media-time-slider]:visible').first()
+  await slider.hover()
+  const box = (await slider.boundingBox())!
+  for (const fraction of [0.2, 0.8, 0.4, 0.9, 0.1, 0.7]) {
+    await page.mouse.click(box.x + fraction * box.width, box.y + box.height / 2)
+  }
+  await expect.poll(() => media.evaluate((v: HTMLVideoElement) => Math.round(v.currentTime))).toBe(14)
+  await expect(media).toHaveAttribute('data-seeks', '1')
+  expect((await page.request.get(url, { timeout: 3000 })).ok()).toBe(true)
+})

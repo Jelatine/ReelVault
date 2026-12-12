@@ -36,19 +36,31 @@ class PlaybackFileResponse(FileResponse):
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         disconnected = False
+        sending: anyio.CancelScope | None = None
 
         async def watch_disconnect() -> None:
             nonlocal disconnected
             while (await receive())["type"] != "http.disconnect":
                 pass
             disconnected = True
+            if sending is not None:
+                sending.cancel()
 
         async def send_chunk(message: Message) -> None:
             # Uvicorn can silently discard sends after disconnect. Unwind at a
             # chunk boundary so the async file context can still await close().
+            nonlocal sending
             if disconnected:
                 raise _PlaybackDisconnected
-            await send(message)
+            # A slow socket can be waiting for write capacity when the seek
+            # is abandoned. Cancel only send(), leaving file cleanup unshielded.
+            with anyio.CancelScope() as sending:
+                try:
+                    await send(message)
+                finally:
+                    sending = None
+            if disconnected:
+                raise _PlaybackDisconnected
 
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(watch_disconnect)

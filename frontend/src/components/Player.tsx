@@ -43,6 +43,35 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
 
   const player = useRef<MediaPlayerInstance>(null)
   const touchRoot = useRef<HTMLDivElement>(null)
+  const source = streamUrl(video)
+  useEffect(() => {
+    const root = touchRoot.current
+    if (!root) return
+    // Keep Vidstack's seek handling (including drag completion), but only
+    // send the last slider position in a burst to the media provider.
+    let timer: number | undefined
+    let replay: Event | undefined
+    const onSeek = (event: Event) => {
+      if (event === replay) return
+      window.clearTimeout(timer)
+      const target = event.target
+      if (!(target instanceof Element) || !target.closest('[data-media-time-slider]')) return
+      event.stopPropagation()
+      timer = window.setTimeout(() => {
+        replay = event
+        try {
+          if (root.contains(target)) target.dispatchEvent(event)
+        } finally {
+          replay = undefined
+        }
+      }, 160)
+    }
+    root.addEventListener('media-seek-request', onSeek, true)
+    return () => {
+      window.clearTimeout(timer)
+      root.removeEventListener('media-seek-request', onSeek, true)
+    }
+  }, [source, hlsUrl])
   const touchHold = useRef(false)
   const touch = useMediaQuery('(any-pointer: coarse)')
   const [gestureMessage, setGestureMessage] = useState('')
@@ -112,7 +141,6 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
   }, [endpoint, video.id, video.deleted_at, qc])
   const nativeProps: React.VideoHTMLAttributes<HTMLVideoElement> = { preload: hlsUrl ? 'none' : 'metadata' }
   const type = video.container === 'webm' ? 'video/webm' : 'video/mp4'
-  const source = streamUrl(video)
   return (
     <>
     {sourceError && sourceError.url === hlsUrl && hlsUrl && <Text role="alert" size="sm" c="red">{tr("自适应播放失败：")}{sourceError.message}{tr("。可在下方改用原始播放。")}</Text>}
