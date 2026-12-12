@@ -49,7 +49,13 @@ async def verify_operation(
         )
     else:
         raise ValueError(f"Unknown operation: {operation}")
-    result = await runtime.run(plan.commands, family, duration=plan.duration, cwd=plan.cwd)
+    result = await runtime.run(
+        plan.commands,
+        family,
+        duration=plan.duration,
+        cwd=plan.cwd,
+        compression_source=info if operation in {"h264", "h265"} else None,
+    )
     expected = encoding.family_encoder(family, ops.ENCODERS.get(operation, "libx264"))
     # Explicit checks also work when Python is invoked with -O.
     if result["fallback"] is not None or result["encoder"] != expected:

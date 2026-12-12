@@ -1,5 +1,41 @@
 # ReelVault 改进规划（TODO）
 
+## 单人视频编辑性能重构（2026-12-12）
+
+目标是缩短操作等待和导出耗时，保留现有 API、编辑语义和 SQLite 数据。下方旧记录保留作历史参考。
+
+### 第一阶段 · FastAPI 与 FFmpeg
+
+- [x] 优化 2–4 段稀疏精确剪辑。最晚结束时间减保留总时长至少为 10 秒且不小于保留总时长时，按段定位，单次编码。密集剪辑和更多片段沿用单输入。覆盖逆序、非整数切点、有声和无声输入。
+- [x] 本地基准 `benchmarks.edit_load` 对比空闲和导出时的列表、详情、首次与缓存帧索引延迟。`cd backend && uv run python -m benchmarks.trim_cases`（Linux/macOS）生成长 GOP、VFR、4K、延迟音轨及损坏缓存样本。逐帧比对无损导出与源帧，检查声音起点和时长，记录 FFmpeg 版本、机器、导出耗时和 FFmpeg 峰值 RSS。修复延迟音轨并限制 4K 多输入解码线程。前后报告见 `validation/trim-cases*-macos.json`。
+- [x] 按源文件签名合并同类交互请求，后台任务独立控制暂停和取消。在线程中解析和写入 JSON，短视频保留最近一个索引。编辑器按 60 秒窗口读取帧时间戳，保留全局帧号和全部关键帧。已覆盖旧缓存、源文件替换、取消和缓存损坏。
+- [x] 低优先级完整性检查后可选预建。65,536 帧以上分块写入可重建的时间戳文件，窗口使用内存映射二分查找。2 小时 60 fps 全关键帧模拟素材的 60 秒窗口从 4,507,312 降到 37,913 字节，快速剪辑单独请求关键帧。未预建时首次仍需全片解码。
+- [x] 单输入 SDR 压缩优先尝试硬件帧直传，硬件缩放按需开启。VideoToolbox 本机验证，NVENC 和 VAAPI 覆盖命令及回退测试。
+- [x] 新增 `benchmarks.device_frames`，可在固定运行器手动选择设备。独立验证 QSV 初始化命令与编码失败的软件回退，生产路径保持不变。VideoToolbox 三轮原始对照数据见 `validation/device-frames-videotoolbox.json`。
+- [x] 编辑运行时推迟目录监控和预览阶段，暂停完整性检查、缩略图和探测。对照测试见 `validation/edit-priority-macos.json`，复测用 `cd backend && uv run python -m benchmarks.edit_load`。
+
+### 暂缓的设备验证
+
+本轮暂缓 NVIDIA、Linux VAAPI 和 Intel QSV 实机测试。当前开发机仅提供 Apple VideoToolbox，旧版硬件报告不覆盖新路径。后续有设备时可用 `benchmarks.device_frames` 对比直传和缩放的 CPU 用时、体积、SSIM 及耗时。
+
+### 第二阶段 · Rust 试点与迁移决策
+
+- [x] PyO3 / maturin 帧索引解析试点，保留 Python 回退。43.2 万帧样本的 Python 阶段耗时分别为 JSON 解码 67 ms、时间戳处理 141 ms、结果序列化 57 ms。Rust 合并前两步，独立进程对照见 `validation/native-timing-macos.json`。本机首次 release 构建 7.34 秒（依赖已下载），arm64 wheel 227,034 字节。
+- [x] 保留 FastAPI，暂不迁移 Axum。10,000 条临时视频记录，默认列表按 48 条分页。增加 SQLite 排序索引后，请求中位耗时从 17.31 ms 降至 2.64 ms，SQL 执行从 14.54 ms 降至 0.24 ms。详情约 1.17 ms。未发现需要迁移框架的剩余瓶颈。迁移 0038 覆盖升级、降级、再次升级、完整性、排序和筛选，原始数据见 `validation/library-api-macos.json`。
+
+### CI 重新规划
+
+- [x] 移除旧 CI、集成、发布和测试镜像清理工作流。过渡期使用本地测试和手动打包。
+- [x] 第一层按变更路径运行后端 Ruff、mypy、pytest 与真实 FFmpeg 短样本，前端运行 lint、类型、翻译和单测。锁定依赖，PR 只读，取消过期运行。
+- [x] 第二层 `compatibility.yml` 支持手动、每周和发布前调用，覆盖 Chromium、Windows、Ubuntu 安装升级回滚、容器、S3、Whisper 和视觉服务。`performance.yml` 限主分支手动在固定设备上执行并归档原始结果，普通共享运行器只检查正确性。尚未注册固定运行器。
+- [x] 手动发布默认演练。版本标签、SHA256、双架构 OCI 冒烟测试及兼容性工作流全部通过后，才进入具有写权限的发布作业。构建产物三天后过期，测试镜像不推送到 GHCR。
+
+### 本地验证记录
+
+- 后端在 macOS arm64 上启用 VideoToolbox 和 Rust 扩展，813 项通过、13 项跳过。OpenAPI 生成仍提示两个 WebDAV 操作 ID 重复。
+- 前端 157 项单测通过。Chromium 验证手机编辑抽屉和桌面上传、播放、精确剪辑及结果播放。
+- 本地安装包 SHA256 与前端入口校验通过。工作流经 actionlint 检查，完整跨平台集成及正式发布未执行。
+
 ## FFmpeg 轨道与编码保真（2026-10-22）
 
 - [x] 编辑保留全部音轨（主音轨在前，语言等流标签随之保留）；旋转、裁切、精确剪辑、压缩、画面调整、水印、写入封面与格式转换保留文本字幕（MP4 转为 `mov_text`，WebM 转为 WebVTT，MKV 原样复制含图形字幕）。变速、多段剪辑与时间轴重建类操作不保留字幕；快速剪辑（流复制）不带字幕，避免切点前的字幕包拉长时长。无损合并仅取各文件主轨。

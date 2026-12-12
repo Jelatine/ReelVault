@@ -79,7 +79,7 @@ class Importer:
     async def _run(self) -> None:
         while not self._stopped:
             self._wake.clear()
-            if self.enabled:
+            if self.enabled and not self.jobs.exporting:
                 try:
                     await asyncio.to_thread(self.scan, watch=True)
                 except Exception as exc:
@@ -115,6 +115,8 @@ class Importer:
                     if p is not None
                 )
                 for directory, dirs, files in os.walk(root, followlinks=False):
+                    if watch and self.jobs.exporting:
+                        return imported
                     dirs[:] = sorted(
                         d
                         for d in dirs
@@ -125,6 +127,8 @@ class Importer:
                         )
                     )
                     for name in sorted(files):
+                        if watch and self.jobs.exporting:
+                            return imported
                         if watch and (not self.enabled or self._stopped):
                             break
                         path = Path(directory) / name

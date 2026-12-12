@@ -73,6 +73,10 @@ class ProcessHandle:
                             # returncode callback runs. Probe without sending a
                             # signal; ESRCH is handled by the enclosing suppress.
                             os.kill(proc.pid, 0)
+                            # On Darwin kill(pid, 0) succeeds for a zombie even
+                            # though getpgid already reports ESRCH. Do not reap
+                            # here: asyncio owns waitpid and the exit status.
+                            os.getpgid(proc.pid)
                             raise
                 elif proc.returncode is None:
                     proc.send_signal(signal_number)

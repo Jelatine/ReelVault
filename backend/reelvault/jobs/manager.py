@@ -31,6 +31,10 @@ def add_log(db: Session, job_id: str, message: str, level: str = "info") -> None
     db.add(JobLog(job_id=job_id, level=level, message=message))
 
 
+# These handlers do not hold encoder slots. Ingest yields only between stages.
+BACKGROUND = frozenset({"integrity", "sprite", "probe"})
+
+
 class JobContext:
     def __init__(self, manager: JobManager, job_id: str) -> None:
         self.manager = manager
@@ -52,6 +56,16 @@ class JobContext:
         self._flush_task: asyncio.Task[None] | None = None
         self._pending_logs: list[JobLog] = []
         self.finishing = False
+        self.kind = ""
+        self.manual_pause = False
+        self.deferred = False
+
+    async def before_derived_stage(self) -> None:
+        """Yield before acquiring an encoder, never while holding one."""
+        if self.manager.exporting:
+            self.deferred = True
+            self.handle.pause()
+        await self.handle.checkpoint()
 
     def reset_rate(self) -> None:
         self._rate_time = time.monotonic()
@@ -182,6 +196,7 @@ class JobManager:
             settings.ffmpeg,
             device=settings.vaapi_device,
             max_hardware_jobs=settings.ffmpeg_hardware_workers,
+            hardware_scale=settings.ffmpeg_hardware_scale,
         )
         # Optional FFmpeg filters/encoders, detected at startup; None skips the checks.
         self.capabilities: Capabilities | None = None
@@ -191,6 +206,7 @@ class JobManager:
         self._claiming = asyncio.Lock()
         self.configuration_lock = asyncio.Lock()
         self.running: dict[str, JobContext] = {}
+        self.exporting = False
         self.subscribers: set[asyncio.Queue[str]] = set()
         self._tasks: list[asyncio.Task[None]] = []
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -234,14 +250,31 @@ class JobManager:
 
     async def stop(self) -> None:
         self._stopping = True
+        denied: list[tuple[asyncio.subprocess.Process, PermissionError]] = []
         for ctx in list(self.running.values()):
-            ctx.handle.cancel()
+            proc = ctx.handle.process
+            try:
+                ctx.handle.cancel()
+            except PermissionError as exc:
+                if proc is None:
+                    raise
+                # On Darwin a zombie can still pass kill(pid, 0) while killpg
+                # already fails. Let the child watcher confirm exit asynchronously.
+                denied.append((proc, exc))
+        failure = None
+        for proc, error in denied:
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=0.25)
+            except TimeoutError:
+                failure = error
         for t in self._tasks:
             t.cancel()
         for t in self._tasks:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await t
         self._tasks.clear()
+        if failure is not None:
+            raise failure
 
     # ------------------------------------------------------------ API
 
@@ -402,6 +435,26 @@ class JobManager:
         )
         return result
 
+    def _sync_background(self) -> None:
+        exporting = self.settings.edit_priority and any(
+            c.kind == "edit" and not c.manual_pause and not c.finishing
+            for c in self.running.values()
+        )
+        if exporting != self.exporting:
+            self.exporting = exporting
+            self._wake.set()
+        for ctx in self.running.values():
+            if ctx.finishing or ctx.handle.canceled:
+                continue
+            if exporting and ctx.kind in BACKGROUND:
+                ctx.deferred = True
+                ctx.handle.pause()
+            elif not exporting and ctx.deferred:
+                ctx.deferred = False
+                if not ctx.manual_pause:
+                    ctx.reset_rate()
+                    ctx.handle.resume()
+
     def pause(self, db: Session, job: Job) -> None:
         if job.status not in {"queued", "running"}:
             raise ValueError("只有排队或运行中的任务可以暂停")
@@ -410,6 +463,8 @@ class JobManager:
             raise ValueError("任务正在结束，请刷新后重试")
         if ctx:
             ctx.handle.pause()
+            ctx.manual_pause = True
+            self._sync_background()
         job.status = "paused"
         job.eta_seconds = None
         add_log(db, job.id, "已暂停")
@@ -427,8 +482,11 @@ class JobManager:
         add_log(db, job.id, "继续")
         db.commit()
         if ctx:
+            ctx.manual_pause = False
             ctx.reset_rate()
-            ctx.handle.resume()
+            if not ctx.deferred:
+                ctx.handle.resume()
+            self._sync_background()
         self.enqueue(job.id)
         self.publish(job)
 
@@ -525,6 +583,8 @@ class JobManager:
             self.running.pop(job_id, None)
             return None
         job, payload = claimed
+        ctx.kind = job.kind
+        self._sync_background()
         self._deliver(payload)
         return job, ctx
 
@@ -535,6 +595,8 @@ class JobManager:
                 .where(Job.status == "queued")
                 .order_by(Job.priority.desc(), Job.created_at, Job.id)
             ):
+                if self.exporting and job.kind in BACKGROUND | {"ingest"}:
+                    continue
                 if not busy_ids.intersection(job.video_ids):
                     return job.id, list(job.video_ids)
         return None
@@ -577,6 +639,7 @@ class JobManager:
             status, error, message = "failed", str(e) or type(e).__name__, "失败"
         finally:
             ctx.finishing = True
+            self._sync_background()
             if self.settings.s3_objects:
                 others = [other for other in self.running.values() if other is not ctx]
                 running = {i for other in others for i in other.video_ids}

@@ -1,0 +1,17 @@
+[package]
+name = "reelvault-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "reelvault_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.25.1", features = ["extension-module", "abi3-py311"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+strip = true

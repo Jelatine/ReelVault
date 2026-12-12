@@ -5,6 +5,7 @@ import { IconAlertTriangle, IconMovie } from '@tabler/icons-react'
 import { useState, type DragEvent, type MouseEvent } from 'react'
 import type { Modifiers } from '../lib/selection'
 import { formatBytes, formatDuration } from '../lib/format'
+import LocalPlay from './LocalPlay'
 import VideoRating from './VideoRating'
 import type { Video } from '../lib/types'
 import { keyboardContext } from '../lib/context-menu'
@@ -35,6 +36,7 @@ export function Thumb({ video, hover }: { video: Video; hover: boolean }) {
       {hover && video.preview_url && (
         <video src={video.preview_url} autoPlay muted loop playsInline />
       )}
+      <LocalPlay video={video} overlay />
       {video.duration > 0 && <span className="thumb-duration">{formatDuration(video.duration)}</span>}
     </div>
   )

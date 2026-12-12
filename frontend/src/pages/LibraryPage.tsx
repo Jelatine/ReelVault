@@ -46,6 +46,7 @@ import AdvancedFilters from '../components/AdvancedFilters'
 import { FILTER_KEYS } from '../lib/filters'
 import CollectionAddForm from '../components/CollectionAddForm'
 import FolderSelect from '../components/FolderSelect'
+import LocalPlay from '../components/LocalPlay'
 import VideoCard from '../components/VideoCard'
 import VideoContextMenu from '../components/VideoContextMenu'
 import { contextPosition, keyboardContext, type MenuPosition } from '../lib/context-menu'
@@ -447,9 +448,10 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
                   </Table.Td>
                   <Table.Td>
                     <Group gap="sm" wrap="nowrap">
-                      {v.poster_url && (
-                        <img src={v.poster_url} alt="" style={{ width: 64, height: 36, objectFit: 'cover', borderRadius: 4 }} />
-                      )}
+                      <div className="thumb list-thumb">
+                        {v.poster_url && <img src={v.poster_url} alt="" />}
+                        <LocalPlay video={v} overlay />
+                      </div>
                       <Text size="sm" truncate maw={360}>
                         <Highlight component="span" highlight={highlights}>{v.title}</Highlight>
                       </Text>

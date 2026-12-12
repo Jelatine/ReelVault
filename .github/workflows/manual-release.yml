@@ -1,0 +1,141 @@
+name: Manual release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified version tag to GHCR and GitHub Releases
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -m unittest discover -s deploy -p test_release_version.py
+      - id: verify
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          version=$(python3 deploy/release_version.py "$GITHUB_REF")
+          if [[ "$PUBLISH" == true ]]; then
+            [[ "$GITHUB_REF" == refs/tags/v* ]]
+            git merge-base --is-ancestor HEAD origin/main
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+  compatibility:
+    needs: version
+    uses: ./.github/workflows/compatibility.yml
+  package:
+    needs: version
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: |
+          npm ci --prefix frontend
+          make package VERSION="$VERSION"
+          cd dist
+          sha256sum -c "reelvault-$VERSION.tar.gz.sha256"
+          tar tzf "reelvault-$VERSION.tar.gz" > "$RUNNER_TEMP/files"
+          grep -Fx "reelvault-$VERSION/backend/reelvault/static/index.html" "$RUNNER_TEMP/files"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: package
+          path: dist/*.tar.gz*
+          if-no-files-found: error
+          retention-days: 3
+  images:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        include:
+          - {name: app, context: '.', buildarg: REELVAULT_S3_EXTRA=1}
+          - {name: vision, context: vision, buildarg: REELVAULT_FACES_EXTRA=1}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build once and smoke-test each architecture
+        env:
+          NAME: ${{ matrix.name }}
+          BUILDARG: ${{ matrix.buildarg }}
+          CONTEXT: ${{ matrix.context }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y skopeo
+          docker buildx build --platform linux/amd64,linux/arm64 --provenance=false \
+            --build-arg "$BUILDARG" --output "type=oci,dest=$NAME.tar" "$CONTEXT"
+          for arch in amd64 arm64; do
+            skopeo --override-arch "$arch" copy "oci-archive:$NAME.tar" "docker-daemon:local:$arch"
+            if [[ "$NAME" == app ]]; then
+              docker run --rm --platform "linux/$arch" --entrypoint python "local:$arch" -c 'import reelvault.main, boto3'
+            else
+              docker run --rm --platform "linux/$arch" "local:$arch" --help
+            fi
+          done
+          sha256sum "$NAME.tar" > "$NAME.tar.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: image-${{ matrix.name }}
+          path: ${{ matrix.name }}.tar*
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+  publish:
+    if: inputs.publish && startsWith(github.ref, 'refs/tags/v')
+    needs: [version, compatibility, package, images]
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: image-*
+          merge-multiple: true
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: package
+      - name: Recheck exact artifacts and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c app.tar.sha256 vision.tar.sha256 "reelvault-$VERSION.tar.gz.sha256"
+          sudo apt-get update && sudo apt-get install -y skopeo
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          skopeo copy --all oci-archive:app.tar "docker://$image:$VERSION"
+          skopeo copy --all oci-archive:vision.tar "docker://$image-vision:$VERSION"
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --generate-notes "${flags[@]}" "reelvault-$VERSION.tar.gz" "reelvault-$VERSION.tar.gz.sha256"
+          if [[ "$VERSION" != *-* ]]; then
+            for repo in "$image" "$image-vision"; do
+              skopeo copy --all "docker://$repo:$VERSION" "docker://$repo:latest"
+              skopeo copy --all "docker://$repo:$VERSION" "docker://$repo:${VERSION%.*}"
+            done
+          fi

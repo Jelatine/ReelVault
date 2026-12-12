@@ -163,6 +163,8 @@ class Settings(BaseSettings):
     ffmpeg_stall_timeout: int = Field(600, ge=0, le=86400)
     # Per-codec/filter thread hint; 0 lets FFmpeg choose automatically.
     ffmpeg_threads: int = Field(0, ge=0, le=256)
+    edit_priority: bool = True
+    ffmpeg_hardware_scale: bool = False
     ffmpeg_hardware_workers: int = Field(2, ge=1, le=32)
     webdav_enabled: bool = Field(False, exclude=True)
     webdav_token_hash: str = Field("", repr=False, exclude=True, pattern=r"^([a-f0-9]{64})?$")
@@ -216,6 +218,7 @@ class Settings(BaseSettings):
     playable_eager_max_mb: int = Field(256, ge=0, le=102400)
     # Fully decode new videos in a low-priority job to find corrupt files.
     integrity_check: bool = True
+    prebuild_timing: bool = False
     # Interlaced sources: one frame per frame, or per field (double rate, smoother).
     deinterlace_mode: Literal["frame", "field"] = "frame"
     hls_min_size_mb: int = Field(256, ge=0, le=102400)

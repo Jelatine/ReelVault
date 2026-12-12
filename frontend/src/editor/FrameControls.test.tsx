@@ -6,7 +6,7 @@ import type { Video } from '../lib/types'
 import FrameControls from './FrameControls'
 
 vi.mock('./timing', () => ({ useTiming: () => ({
-  data: { frames: [0, 0.04, 0.13, 0.19], keyframes: [0, 0.13] }, isLoading: false,
+  data: { offset: 100, total: 500, frames: [0, 0.04, 0.13, 0.19], keyframes: [0, 0.13] }, isLoading: false,
 }) }))
 beforeAll(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -22,12 +22,12 @@ test('comma/period and buttons navigate VFR frames while text fields keep their 
   }
   render(<MantineProvider><Editor /></MantineProvider>)
   fireEvent.keyDown(window, { key: '.' })
-  expect(screen.getByText(/第 3 \/ 4 帧/).textContent).toContain('00:00:00.130')
+  expect(screen.getByText(/第 103 \/ 500 帧/).textContent).toContain('00:00:00.130')
   fireEvent.keyDown(window, { key: ',' })
-  expect(screen.getByText(/第 2 \/ 4 帧/).textContent).toContain('00:00:00.040')
+  expect(screen.getByText(/第 102 \/ 500 帧/).textContent).toContain('00:00:00.040')
   fireEvent.keyDown(screen.getByLabelText('文字输入'), { key: '.' })
-  expect(screen.getByText(/第 2 \/ 4 帧/)).toBeDefined()
+  expect(screen.getByText(/第 102 \/ 500 帧/)).toBeDefined()
   fireEvent.click(screen.getByText('下一帧（.）'))
-  expect(screen.getByText(/第 3 \/ 4 帧/)).toBeDefined()
+  expect(screen.getByText(/第 103 \/ 500 帧/)).toBeDefined()
   expect(pause).toHaveBeenCalledTimes(3)
 })

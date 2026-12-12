@@ -153,6 +153,7 @@ async def ingest(ctx: JobContext, job: Job) -> None:
         _update(ctx, video_id, has_poster=True)
 
         ctx.check_canceled()
+        await ctx.before_derived_stage()
         ctx.stage(2, steps, "生成预览片段")
         preview_encoding = await derive.make_preview(
             s.ffmpeg,
@@ -166,6 +167,7 @@ async def ingest(ctx: JobContext, job: Job) -> None:
         _set_job(ctx, job.id, params={**job.params, "preview_encoding": preview_encoding})
         _update(ctx, video_id, has_preview=True)
 
+        await ctx.before_derived_stage()
         cb = ctx.stage(3, steps, "生成进度条缩略图")
         await derive.make_sprite(s.ffmpeg, src, info, out, ctx.handle, cb, ffprobe=s.ffprobe)
         vtt = out / derive.VTT
@@ -173,10 +175,12 @@ async def ingest(ctx: JobContext, job: Job) -> None:
         sprite_url = f"/api/videos/{video_id}/{derive.SPRITE}?v={version}"
         vtt.write_text(vtt.read_text().replace(derive.SPRITE, sprite_url), newline="\n")
         _update(ctx, video_id, has_sprite=True)
+        await ctx.before_derived_stage()
         await _waveform(ctx, video_id, src, info)
 
         playable: str | None = None
         if eager:
+            await ctx.before_derived_stage()
             cb = ctx.stage(4, steps, "转码为浏览器可播放格式")
             target = out / derive.PLAYABLE
             playable_encoding = await derive.make_playable(
@@ -523,6 +527,7 @@ async def edit(ctx: JobContext, job: Job) -> None:
             handle=ctx.handle,
             cwd=plan.cwd,
             target_bytes=plan.target_bytes,
+            compression_source=sources[0][1] if isinstance(params, ops.CompressParams) else None,
         )
         with ctx.db() as db:
             stored = db.get(Job, job.id)
@@ -1125,6 +1130,12 @@ async def integrity(ctx: JobContext, job: Job) -> None:
         }
         db.commit()
     errors = report["errors"]
+    if ctx.settings.prebuild_timing and job.priority == 0 and not errors and not report["aborted"]:
+        ctx.set_progress(1, "预建帧索引")
+        try:
+            await timing_index(ctx.settings, video.id, source, info.video_index, handle=ctx.handle)
+        except (FFmpegError, OSError, RuntimeError, ValueError) as exc:
+            ctx.log(f"预建帧索引失败：{exc}", "warning")
     ctx.set_progress(1, f"发现 {errors} 处解码错误" if errors else "未发现解码错误")
 
 

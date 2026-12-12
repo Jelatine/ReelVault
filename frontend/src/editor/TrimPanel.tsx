@@ -8,7 +8,7 @@ import { defaultOutput, useSubmitEdit, type EditorContext } from './edit'
 import PresetControls from './PresetControls'
 import { OutputFields } from './OutputFields'
 import { mergeSpans, snapCut, timecode } from './frames'
-import { useTiming } from './timing'
+import { useKeyframes } from './timing'
 import TimeInput from './TimeInput'
 import SequencePreview from './SequencePreview'
 import ScenePanel from './ScenePanel'
@@ -22,7 +22,6 @@ interface Seg {
 export default function TrimPanel({ video, currentTime, seek, play, pause, setOverlay }: EditorContext) {
   useTranslation()
 
-  const timing = useTiming(video)
   const duration = video.duration
   const [crf, setCrf] = useState(20)
   const [segments, setSegments] = useState<Seg[]>([{ start: 0, end: duration }])
@@ -54,7 +53,7 @@ export default function TrimPanel({ video, currentTime, seek, play, pause, setOv
 
   const seg = segments[active] ?? segments[0]
   const fast = mode === 'fast'
-  const keyframes = timing.data?.keyframes
+  const keyframes = useKeyframes(video, fast).data?.keyframes
   const actual = fast && keyframes?.length ? mergeSpans(segments.map((s) => snapCut(s.start, s.end, keyframes, duration))) : null
   const total = (actual ?? segments).reduce((acc, s) => acc + (s.end - s.start), 0)
 

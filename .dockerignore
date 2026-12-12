@@ -11,3 +11,4 @@ data
 dist
 .git
 .github
+native/target

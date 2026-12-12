@@ -568,3 +568,88 @@ def test_migration_preserves_existing_job(settings: Settings) -> None:
         assert job.status == "queued" and job.video_ids == ["a"] and job.priority == 1
         assert job.eta_seconds is None and job.retry_of is None
     engine.dispose()
+
+
+def test_export_priority_preserves_user_pause_and_multiple_editors(settings: Settings) -> None:
+    async def scenario() -> None:
+        m = manager(settings)
+        for name in ("integrity", "sprite", "ingest", "edit1", "edit2"):
+            ctx = m.running[name] = JobContext(m, name)
+            ctx.kind = "edit" if name.startswith("edit") else name
+        m._sync_background()
+        assert m.exporting
+        assert m.running["integrity"].handle.paused
+        assert m.running["sprite"].handle.paused
+        assert not m.running["ingest"].handle.paused
+        waiting = asyncio.create_task(m.running["ingest"].before_derived_stage())
+        await asyncio.sleep(0)
+        assert not waiting.done()
+        with m.sessionmaker() as db:
+            job = Job(id="sprite", kind="sprite", status="running", started_at=utcnow())
+            db.add(job)
+            db.commit()
+            m.pause(db, job)
+            m.running["edit1"].finishing = True
+            m._sync_background()
+            assert m.exporting and not waiting.done()
+            m.running["edit2"].manual_pause = True
+            m._sync_background()
+            await asyncio.wait_for(waiting, timeout=1)
+            assert not m.exporting and not m.running["integrity"].handle.paused
+            assert m.running["sprite"].handle.paused
+            m.resume(db, job)
+            assert not m.running["sprite"].handle.paused
+            m.running["edit2"].manual_pause = False
+            m._sync_background()
+            assert m.exporting
+            m.running["integrity"].handle.cancel()
+            with pytest.raises(Canceled):
+                await m.running["integrity"].handle.checkpoint()
+            settings.edit_priority = False
+            m._sync_background()
+            assert not m.exporting and not m.running["sprite"].handle.paused
+
+    asyncio.run(scenario())
+
+
+def test_export_defers_only_background_claims(settings: Settings) -> None:
+    m = manager(settings)
+    with m.sessionmaker() as db:
+        first = m.submit(db, "integrity", {}, ["a"])
+        second = m.submit(db, "analysis", {}, ["b"])
+    m.exporting = True
+    assert m._next_job(set()) == (second.id, ["b"])
+    assert m._next_job({"b"}) is None
+    m.exporting = False
+    assert m._next_job(set()) == (first.id, ["a"])
+
+
+@pytest.mark.parametrize("exited", [True, False])
+def test_shutdown_waits_for_watcher_after_group_permission_error(settings, monkeypatch, exited):
+    async def scenario():
+        m = manager(settings)
+        ctx = m.running["stopping"] = JobContext(m, "stopping")
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, "-c", "import time; time.sleep(5)"
+        )
+        ctx.handle.process = proc
+
+        def denied():
+            if exited:
+                proc.kill()
+            raise PermissionError("group unavailable")
+
+        monkeypatch.setattr(ctx.handle, "kill_process", denied)
+        try:
+            if exited:
+                await m.stop()
+                assert proc.returncode is not None
+            else:
+                with pytest.raises(PermissionError, match="group unavailable"):
+                    await m.stop()
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+            await proc.wait()
+
+    asyncio.run(scenario())

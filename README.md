@@ -2,7 +2,7 @@
 
 个人自托管的视频库：在线播放、后台编辑、视频文件管理。基于 FastAPI + ffmpeg + React，单进程单端口，可直接部署在 Ubuntu，也可用 Docker 运行。
 
-[![CI](https://github.com/Jelatine/ReelVault/actions/workflows/ci.yml/badge.svg)](https://github.com/Jelatine/ReelVault/actions/workflows/ci.yml)
+
 
 ![视频库](docs/screenshots/library.jpg)
 
@@ -119,6 +119,10 @@ Windows 双击该文件 → 安装证书 → 本地计算机 → 「受信任的
 
 编码任务会占满 CPU。任务子进程默认以较低优先级运行（`REELVAULT_JOB_NICE=10`），CPU 繁忙时播放和页面请求优先，空闲算力仍全部用于编码。每个 FFmpeg 本身会使用全部核心，4 核以下或内存较少的机器建议在网页「设置 → 任务并发」中设为 1（或在 `.env` 中设置 `REELVAULT_WORKERS=1`）。
 
+原分辨率压缩时，VideoToolbox、NVENC 和 VAAPI 会优先尝试让解码后的帧直接进入硬件编码器。适用于单输入、无旋转、逐行、非全范围的 H.264 / HEVC 8-bit yuv420p SDR 素材，输出 H.264 或 HEVC，且无需额外视频滤镜。任务参数中的 `encoding.device_frames=true` 表示该路径执行成功。
+
+设置 `REELVAULT_FFMPEG_HARDWARE_SCALE=true` 并重启后，单纯缩放也会尝试走硬件路径。不同缩放算法会影响输出画质和大小，建议用常用素材对比后再启用。设备或滤镜不可用时，自动重试原有硬件链路，再按原有策略回退。QSV、HDR、10-bit、限帧滤镜及复杂编辑沿用原处理流程。
+
 需要进一步限制负载时，可设置 `REELVAULT_FFMPEG_THREADS=2`，向每个输入解码器、输出视频编码器和滤镜线程池传入线程预算（H.265 软件编码同时限制 x265 的线程池）；这是各线程池的限制，不是整个进程的 CPU 硬上限。`REELVAULT_FFMPEG_HARDWARE_WORKERS=1` 可限制同时执行的硬件编码任务，其余任务等待资源，等待期间仍可取消。上述环境变量修改后重启生效。
 
 编辑结果在保存或替换原视频前，会检查轨道、有效尺寸、时长及首尾各最多两秒的解码；校验失败时保留原视频。此检查不等同于全片完整解码。动图 WebP 因部分 FFmpeg 构建无法解码动画，改为检查 RIFF、帧数据边界和动画时长。编码默认连续 600 秒无进展时停止并报告错误，暂停时间不计入；可用 `REELVAULT_FFMPEG_STALL_TIMEOUT` 调整，`0` 关闭。仅在结束时输出单帧的雪碧图、调色板等步骤不使用无进展判断，避免长视频正常解码被误判；仍可手动取消。媒体探测和输出解码采样各有 60 秒超时。
@@ -201,7 +205,7 @@ tail -f ~/ReelVault/reelvault.log            # 查看日志
 
 ### Windows（原生运行）
 
-直接读写 NTFS，没有 Docker 跨文件系统挂载的开销，也可直接使用 NVENC/QSV 硬件编码。适用于 Windows 10/11；原生运行支持较新，Integration 工作流在 Windows 上验证任务控制、编辑、启动脚本与计划任务，其余功能主要在 Linux/macOS 上测试。
+直接读写 NTFS，没有 Docker 跨文件系统挂载的开销，也可直接使用 NVENC/QSV 硬件编码。适用于 Windows 10/11；原生运行支持较新。
 
 **1. 安装依赖**（PowerShell，装完重新打开终端）
 
@@ -255,7 +259,7 @@ Ubuntu 的新版安装脚本会安装 root 所有的 `reelvault-service-sync.pat
 
 同步目前针对标准 `/opt/reelvault` Ubuntu 安装；源码、Docker 和 macOS 升级沿用各自方式。显式设置 `REELVAULT_SYSTEMD_SYNC=false` 可选择只升级程序，此时需自行同步 systemd 配置。
 
-Ubuntu 22.04/24.04 的安装与升级已在 [GitHub 托管虚拟机验证](https://github.com/Jelatine/ReelVault/actions/runs/37580047332)：实际安装与重复安装、在主服务权限限制下在线升级并自动重启、依赖/摘要/配置确认失败回滚，以及环境文件、drop-in、元数据和媒体保留。Integration 工作流每周及发版时运行两种 Ubuntu 的测试。
+Ubuntu 22.04/24.04 的安装与升级已在 [GitHub 托管虚拟机验证](https://github.com/Jelatine/ReelVault/actions/runs/37580047332)：实际安装与重复安装、在主服务权限限制下在线升级并自动重启、依赖/摘要/配置确认失败回滚，以及环境文件、drop-in、元数据和媒体保留。
 
 不希望服务器访问 GitHub 时，设置 `REELVAULT_UPDATE_CHECK=false` 关闭自动检查；`REELVAULT_ALLOW_SELF_UPDATE=false` 只保留检查、禁用一键升级。
 
@@ -270,9 +274,12 @@ Ubuntu 22.04/24.04 的安装与升级已在 [GitHub 托管虚拟机验证](https
 | `REELVAULT_ADMIN_USER` / `REELVAULT_ADMIN_PASSWORD` | 空 | 预置管理员账号（仅在尚无账号时生效） |
 | `REELVAULT_WORKERS` | `2` | 任务并发数，1–32；网页保存的设置优先 |
 | `REELVAULT_JOB_NICE` | `10` | 任务子进程（ffmpeg、转写、下载）的 CPU 优先级降级值，0–19，`0` 关闭；Windows 原生运行时使用「低于正常」优先级 |
+| `REELVAULT_PREBUILD_TIMING` | `false` | 入库后的低优先级完整性检查通过时预建帧索引。会额外扫描视频，适合常剪辑的素材库。达到 65,536 帧时，除 JSON 外还会生成每帧约 8 字节的窗口缓存。 |
 | `REELVAULT_INTEGRITY_CHECK` | `true` | 入库后以最低优先级完整解码一次（`-v error -f null -`）并记录解码错误；`false` 关闭，仍可在详情页手动检查 |
 | `REELVAULT_DEINTERLACE_MODE` | `frame` | 隔行源重编码时的去隔行方式：`frame` 每帧输出一帧（保持帧率）；`field` 每场输出一帧（`bwdif=send_field`，帧率翻倍，动作更流畅，文件更大），合并、转场、片段效果、HLS 与最高帧率限制随之使用翻倍后的帧率 |
 | `REELVAULT_FFMPEG_THREADS` | `0` | FFmpeg 编解码与滤镜线程预算，0–256；`0` 由 FFmpeg 自动选择，不是进程 CPU 硬上限 |
+| `REELVAULT_EDIT_PRIORITY` | `true` | 编辑任务运行时暂缓目录监控、入库和派生文件生成，暂停完整性检查、缩略图及媒体探测。正在进行的入库编码阶段会先完成。最后一个编辑任务结束或手动暂停后恢复后台工作，保留手动暂停状态。 |
+| `REELVAULT_FFMPEG_HARDWARE_SCALE` | `false` | 普通压缩允许硬件缩放，降低 CPU 占用，可能改变画质与文件大小 |
 | `REELVAULT_FFMPEG_HARDWARE_WORKERS` | `2` | 硬件编码并发上限，1–32，同时受总任务并发限制 |
 | `REELVAULT_FFMPEG_STALL_TIMEOUT` | `600` | FFmpeg 连续无进展超时秒数，0–86400；暂停不计时，单帧扫描步骤除外，`0` 关闭 |
 | `REELVAULT_TRASH_RETENTION_DAYS` | `30` | 回收站自动彻底删除的保留天数；`0` 禁用，修改后重启生效 |
@@ -300,9 +307,11 @@ Ubuntu 22.04/24.04 的安装与升级已在 [GitHub 托管虚拟机验证](https
 
 在「设置 → 编码加速」选择软件编码、自动选择（默认）或指定硬件。启动时通过 `ffmpeg -encoders` 探测已编译的 H.264/H.265/AV1 编码器，随后在后台用每个已编译的硬件编码器试编码几帧合成画面，检测设备与驱动是否可用，界面展示检测和最近任务的结果。Windows 上的 FFmpeg 虽然编译了 VAAPI，但没有对应设备，因此标为当前平台不支持。自动模式依次尝试 VideoToolbox、QSV、VAAPI、NVENC，跳过启动检测失败的编码器，全部失败后从头使用软件编码；手动指定的硬件即使检测失败也会尝试，成功后自动模式会重新使用它。指定硬件失败时直接回退。H.264 回退到 libx264，H.265 回退到 libx265，AV1 回退到 libsvtav1（VideoToolbox 没有 AV1 编码器，AV1 压缩在 Mac 上始终使用软件编码），任务详情显示实际编码器与回退原因。取消任务不会触发重试。
 
-编辑输出、入库预览、兼容播放副本和 HLS 均使用所选编码器。使用 VideoToolbox、NVENC、VAAPI 时同时启用对应的硬件解码（`-hwaccel videotoolbox` / `cuda` / `vaapi`），解码后的画面回到内存继续使用现有滤镜，可明显降低 CPU 占用；QSV 仅硬件编码。不支持硬件解码的格式和图片、合成输入自动使用软件解码；硬件解码初始化失败时，先保留同一硬件编码器、改用软件解码重试，再尝试下一项或回退软件编码。任务详情会显示实际使用的硬件解码器。硬件的质量参数只近似映射软件 CRF，画质与文件大小可能不同；目标大小压缩选用硬件时改为单遍 VBR（NVENC 加 `-multipass fullres`），完成后检查文件大小：超出目标 8% 以上时按实际比例降低码率重编码一次，仍超出则回退到软件两遍编码，任务详情记录硬件遍数；无损剪辑、封装转换等直接复制原流。编码器选项参考 [FFmpeg 编码器文档](https://ffmpeg.org/ffmpeg-codecs.html)。
+编辑输出、入库预览、兼容播放副本和 HLS 均使用所选编码器。使用 VideoToolbox、NVENC、VAAPI 时同时启用对应的硬件解码（`-hwaccel videotoolbox` / `cuda` / `vaapi`），符合条件的压缩直接使用硬件帧，其他操作回到内存执行现有滤镜；QSV 仅硬件编码。不支持硬件解码的格式和图片、合成输入自动使用软件解码；硬件解码初始化失败时，先保留同一硬件编码器、改用软件解码重试，再尝试下一项或回退软件编码。任务详情会显示实际使用的硬件解码器。硬件的质量参数只近似映射软件 CRF，画质与文件大小可能不同；目标大小压缩选用硬件时改为单遍 VBR（NVENC 加 `-multipass fullres`），完成后检查文件大小：超出目标 8% 以上时按实际比例降低码率重编码一次，仍超出则回退到软件两遍编码，任务详情记录硬件遍数；无损剪辑、封装转换等直接复制原流。编码器选项参考 [FFmpeg 编码器文档](https://ffmpeg.org/ffmpeg-codecs.html)。
 
 容器部署还需要映射对应 GPU 设备并提供驱动；仅选择硬件不能让容器获得 GPU。VAAPI 需要可访问配置的渲染设备，NVENC 需要 NVIDIA 驱动及容器 GPU 支持。本项目已在 macOS 实机验证 VideoToolbox，并在 Windows / RTX 3060 Ti 验证 NVENC 的 H.264/H.265 压缩、旋转和重编码合并；QSV、VAAPI 仍需对应硬件验证。
+
+直传和缩放对照测试从 backend 目录执行 `.venv/bin/python -m benchmarks.device_frames nvenc`，也支持 `vaapi`、`videotoolbox` 或 `qsv`。Linux 可用 `--device /dev/dri/renderD129` 指定渲染节点。测试在临时目录生成 720p 素材，交替执行三轮原分辨率和 360p 压缩，输出 JSON，包含墙钟时间、FFmpeg CPU 时间、体积和 SSIM。硬件路径失败会返回非零退出码。QSV 初始化和设备缩放仅在对照工具中实验，生产环境保留原有编码及软件回退。
 
 实机验证须在目标 GPU 主机的源码目录执行，安装 FFmpeg、FFprobe 和后端开发依赖（`cd backend && uv sync --frozen`）。分别选择对应家族运行：
 
@@ -472,13 +481,23 @@ API 错误保留原有 HTTP 状态与 `detail`，另外返回稳定的 `code` �
 
 ## 发布
 
-更新 `backend/reelvault/__init__.py` 与 `backend/pyproject.toml` 中的版本号，然后推送 tag：
+PR 和推送到 main 或 refactor 分支时，按变更路径运行只读检查。后端覆盖 Python、FFmpeg 和 Rust 扩展，前端覆盖类型、翻译、单测与构建。推送标签不会自动发布版本、上传镜像或清理测试镜像。可在本地执行 `make package` 生成 Ubuntu 安装包和校验文件，执行 `make docker` 构建本地镜像。
 
-```bash
-git tag v0.2.6 && git push origin v0.2.6
-```
+工作流进入默认分支后，使用 Actions 的 **Manual release**。选择 main，保留 `publish=false` 可演练打包、应用和视觉服务双架构镜像、集成与回滚检查，临时产物保留 3 天。正式发布时选择已合入 main 的版本标签并勾选 `publish`。标签须对应后端两处版本号，例如 `v0.3.2` 或 `v0.3.2-rc.1`。
 
-GitHub Actions 会构建 `linux/amd64`、`linux/arm64` 镜像并推送到 `ghcr.io/jelatine/reelvault`，同时创建 Release 并附带 Ubuntu 安装包与 SHA256 校验文件。日常提交与 PR 的 CI 只运行后端、前端和浏览器端到端测试；Windows、S3、Whisper、CLIP、Docker、systemd 与 HEVC 专项在 Integration 工作流中运行（手动触发、每周一次及推送 `v*` 标签时）。
+仅发布作业拥有仓库和镜像写权限。它在 `release` 环境中复核校验和，推送经过验证的 OCI 镜像并创建含安装包及 SHA256 文件的 Release。稳定版再更新次版本和 latest 标签，预发布版只推送完整版本号。回滚时可将容器固定到上一稳定版本号，安装包部署的升级失败回滚由临时 Ubuntu 虚拟机测试。
+
+## 集成测试与性能复测
+
+在 Actions 的 **Integration and compatibility** 中可手动运行完整兼容性测试。工作流进入默认分支后，每周一 03:17 UTC 执行一次。覆盖浏览器编辑与播放、Windows 启动、Ubuntu 安装升级回滚、Docker、S3、Whisper 和视觉服务。测试镜像只在临时运行器本地加载。
+
+**Fixed-machine media benchmarks** 仅从 main 手动运行。固定 Linux 或 macOS 运行器使用 `reelvault-benchmark` 标签，需要 Rust、FFmpeg 和 Python 3.12，原始 JSON 保存 60 天。尚未配置该运行器时，可在开发机执行 `make native-test`，再从 backend 目录依次执行 `.venv/bin/python -m benchmarks.edit_load`、`.venv/bin/python -m benchmarks.trim_cases` 和 `.venv/bin/python -m benchmarks.library_api`。使用独立临时视频库，比较同一台机器、相同 FFmpeg 版本下的结果。
+
+## 可选 Rust 帧索引解析器
+
+在 Linux 或 macOS 上安装 Rust、uv 和后端开发依赖（`cd backend && uv sync --frozen`），再从仓库根目录执行 `make native-test`。该命令用 maturin 构建 PyO3 扩展，安装到后端虚拟环境，运行时间戳一致性测试并比较两个独立进程的解析耗时和峰值内存。已有环境只需 `make native` 并重启服务。扩展使用 CPython 3.11+ 的稳定 ABI，每个系统和架构需要对应的 wheel。
+
+从 `backend` 执行 `.venv/bin/reelvault` 即可使用已安装的扩展。重新执行精确同步（`uv sync`）可能移除单独安装的扩展，之后重新执行 `make native`。没有扩展或输入时间戳精度超出微秒时自动使用 Python。默认容器和发布包使用 Python，FFprobe 扫描、数据库和 API 不变。
 
 ## 路线图
 
@@ -489,7 +508,7 @@ GitHub Actions 会构建 `linux/amd64`、`linux/arm64` 镜像并推送到 `ghcr.
 
 MIT
 
-浏览器端到端测试：先安装后端依赖（`cd backend && uv sync --frozen --extra link-import`），在 `frontend/` 执行 `npm ci`、`npx playwright install chromium`、`npm run build`、`npm run test:e2e`。需要本机 ffmpeg；测试自动启动端口 18089 的临时后端并使用独立数据库，退出后清理。配置遵循 [Playwright webServer](https://playwright.dev/docs/test-webserver)，CI 安装方式见 [Playwright CI](https://playwright.dev/docs/ci)。按需 HEVC 专项运行 `REELVAULT_PLAYABLE_EAGER_MAX_MB=0 npm run test:e2e -- playback-cache.spec.ts`；Integration 工作流执行此专项，使用小型真实 HEVC 代替上传巨大文件。失败报告位于 `frontend/playwright-report/`，截图与 trace 位于 `frontend/test-results/`。
+浏览器端到端测试：先安装后端依赖（`cd backend && uv sync --frozen --extra link-import`），在 `frontend/` 执行 `npm ci`、`npx playwright install chromium`、`npm run build`、`npm run test:e2e`。需要本机 ffmpeg；测试自动启动端口 18089 的临时后端并使用独立数据库，退出后清理。配置遵循 [Playwright webServer](https://playwright.dev/docs/test-webserver)，CI 安装方式见 [Playwright CI](https://playwright.dev/docs/ci)。按需 HEVC 专项运行 `REELVAULT_PLAYABLE_EAGER_MAX_MB=0 npm run test:e2e -- playback-cache.spec.ts`。失败报告位于 `frontend/playwright-report/`，截图与 trace 位于 `frontend/test-results/`。
 
 
 备份与恢复：设置页的「导出数据库与配置」生成 ZIP，包含 SQLite 一致性快照、当前配置和 SHA256 校验清单，支持数据库使用 WAL 时在线导出。实现采用 [SQLite backup API](https://docs.python.org/3/library/sqlite3.html#sqlite3.Connection.backup)。包内包含密码哈希、设备会话记录和配置凭据，请保存在受保护的位置；服务端备份文件权限为 0600。
@@ -614,7 +633,7 @@ REELVAULT_CONFIG_FILE=/path/data/restored-config.json python -m reelvault
 
 在登录/首次设置页面、用户菜单或设置页选择「中文 / English」，无需重新登录或刷新。语言偏好保存在当前浏览器，并同步到同一浏览器的其他标签页；编辑草稿与已填写表单会保留。默认中文，英文覆盖导航、播放控件、编辑面板、快捷键、任务提示、API 错误及离线页面。视频标题、文件夹、标签、备注与素材名称保持原文，日期按界面语言显示。
 
-翻译目录位于 `frontend/src/locales/`，使用 react-i18next。前端 CI 执行 `npm run i18n:check`，检查界面文案遗漏、中英文参数一致性和模块初始化时固定翻译的问题；维护文案时同时更新中英文目录。FFmpeg 等外部工具的原始技术诊断保留原文。
+翻译目录位于 `frontend/src/locales/`，使用 react-i18next。在 frontend 目录执行 `npm run i18n:check`，检查界面文案遗漏、中英文参数一致性和模块初始化时固定翻译的问题；维护文案时同时更新中英文目录。FFmpeg 等外部工具的原始技术诊断保留原文。
 
 ### 浏览器任务通知
 
@@ -828,7 +847,7 @@ docker exec reelvault python -m reelvault.media.transcription_worker \
 
 模型加载、识别和音轨提取均在可控制子进程中，接入现有暂停/继续/取消、优先级和失败重试。不同视频仍可并行，同源操作串行；每个并行转写任务会各自加载模型，低内存部署可减少 `REELVAULT_WORKERS` 或选用较小模型。在线升级保留启用或已安装的可选依赖，回滚旧版本时按旧清单同步。PyAV 锁定兼容版本，避免其新接口变化导致识别无法启动。
 
-验证真实识别时可提供自备语音视频与已准备的 tiny 模型缓存，执行 `REELVAULT_TEST_WHISPER_CACHE=/path/to/cache REELVAULT_TEST_SPEECH=/path/to/speech.mp4 .venv/bin/pytest -q tests/test_content_search.py::test_real_whisper_transcribes_and_indexes_speech`。Integration 工作流单独合成语音并验证 CPU 模型、字幕发布与时间索引；普通测试不会自行下载模型。
+验证真实识别时可提供自备语音视频与已准备的 tiny 模型缓存，执行 `REELVAULT_TEST_WHISPER_CACHE=/path/to/cache REELVAULT_TEST_SPEECH=/path/to/speech.mp4 .venv/bin/pytest -q tests/test_content_search.py::test_real_whisper_transcribes_and_indexes_speech`。普通测试不会自行下载模型。
 
 ### 可选视觉模型服务
 

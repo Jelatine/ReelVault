@@ -9,7 +9,7 @@ vi.mock('../lib/locations', () => ({ useLocations: () => ({ data: { default_id: 
 vi.mock('./edit', () => ({ defaultOutput: { mode: 'new', title: '' }, useSubmitEdit: () => ({ submit, busy: false }) }))
 vi.mock('./ScenePanel', () => ({ default: () => null }))
 vi.mock('./PresetControls', () => ({ default: () => null }))
-vi.mock('./timing', () => ({ useTiming: () => ({ data: { frames: [0, 1, 2, 3], keyframes: [0, 1, 2, 3] } }) }))
+vi.mock('./timing', () => ({ useKeyframes: () => ({ data: { frames: [0, 1, 2, 3], keyframes: [0, 1, 2, 3] } }) }))
 beforeAll(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
