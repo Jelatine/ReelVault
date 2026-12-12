@@ -16,7 +16,7 @@
 
 ### 第二阶段 · Rust 试点与迁移决策
 
-- [ ] 根据采样结果选择耗时最高的 Python 热点，优先评估帧索引。用 PyO3 和 maturin 试点，保留 Python 回退，比较相同输入的时间戳、内存、耗时与打包成本。
+- [x] PyO3 / maturin 帧索引解析试点，保留 Python 回退。43.2 万帧样本的 Python 阶段耗时分别为 JSON 解码 67 ms、时间戳处理 141 ms、结果序列化 57 ms。Rust 合并前两步，独立进程对照见 `validation/native-timing-macos.json`。本机首次 release 构建 7.34 秒（依赖已下载），arm64 wheel 227,034 字节。
 - [ ] 仅在 Web 层仍有可测瓶颈时评估 Axum，先通过现有 API 和数据库兼容性测试。
 
 ### CI 重新规划

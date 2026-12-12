@@ -481,6 +481,12 @@ API 错误保留原有 HTTP 状态与 `detail`，另外返回稳定的 `code` �
 
 本分支已移除 GitHub Actions 工作流。推送标签不会自动发布版本、上传镜像或清理测试镜像。可在本地执行 `make package` 生成 Ubuntu 安装包和校验文件，执行 `make docker` 构建本地镜像。
 
+## 可选 Rust 帧索引解析器
+
+在 Linux 或 macOS 上安装 Rust、uv 和后端开发依赖（`cd backend && uv sync --frozen`），再从仓库根目录执行 `make native-test`。该命令用 maturin 构建 PyO3 扩展，安装到后端虚拟环境，运行时间戳一致性测试并比较两个独立进程的解析耗时和峰值内存。已有环境只需 `make native` 并重启服务。扩展使用 CPython 3.11+ 的稳定 ABI，每个系统和架构需要对应的 wheel。
+
+从 `backend` 执行 `.venv/bin/reelvault` 即可使用已安装的扩展。重新执行精确同步（`uv sync`）可能移除单独安装的扩展，之后重新执行 `make native`。没有扩展或输入时间戳精度超出微秒时自动使用 Python。默认容器和发布包使用 Python，FFprobe 扫描、数据库和 API 不变。
+
 ## 路线图
 
 后续计划（编辑能力、交互、评分/合集/全文搜索等）见 [TODO.md](TODO.md)。

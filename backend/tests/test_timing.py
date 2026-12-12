@@ -203,3 +203,32 @@ def test_dense_keyframes_window_budget(tmp_path: Path) -> None:
     assert len(json.dumps(result)) < 65536
     source.write_bytes(b"replacement")
     assert timing._read_window(path, timing._signature(source, 0), 3600) is None
+
+
+def test_timing_python_fallback_and_unusual_precision(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = b'{"frames":[{"key_frame":1,"best_effort_timestamp_time":"0.12345678"}]}'
+    expected = {"frames": [0.123457], "keyframes": [0.123457]}
+    assert timing.decode_timing(raw) == expected
+    monkeypatch.setattr(timing, "reelvault_native", None)
+    assert timing.decode_timing(raw) == expected
+
+
+def test_native_timing_matches_python() -> None:
+    import json
+    import random
+
+    native = pytest.importorskip("reelvault_native")
+    rng = random.Random(42)
+    frames = [
+        {
+            "key_frame": i % 3 == 0 and 1 or 0,
+            "best_effort_timestamp_time": f"{rng.randint(-25, 500) / 30:.6f}",
+        }
+        for i in range(3000)
+    ]
+    for start in ("-0.500000", "0", "3.123456"):
+        sample = {"format": {"start_time": start}, "frames": [{}, *frames]}
+        a, b = native.parse_timing(json.dumps(sample).encode())
+        assert timing.parse_timing(sample) == {"frames": a, "keyframes": b}
+    with pytest.raises(ValueError):
+        native.parse_timing(b'{"frames":[{"best_effort_timestamp_time":"0.12345678"}]}')

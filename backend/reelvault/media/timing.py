@@ -18,6 +18,11 @@ from ..config import Settings
 from ..models import new_id
 from .ffmpeg import FFmpegError, ProcessHandle, run_command
 
+try:
+    import reelvault_native
+except ImportError:
+    reelvault_native = None
+
 
 def parse_timing(data: dict[str, Any]) -> dict[str, list[float]]:
     start = float((data.get("format") or {}).get("start_time") or 0)
@@ -150,8 +155,19 @@ def _cached(path: Path, signature: Signature) -> Index | None:
     return None
 
 
+def decode_timing(stdout: bytes) -> Index:
+    if reelvault_native is not None:
+        try:
+            frames, keys = reelvault_native.parse_timing(stdout)
+            return {"frames": frames, "keyframes": keys}
+        except ValueError:
+            # Rare encodings and finer-than-microsecond data use Python rounding.
+            pass
+    return parse_timing(json.loads(stdout))
+
+
 def _publish(filename: Path, signature: Signature, stdout: bytes) -> Index:
-    timing = parse_timing(json.loads(stdout))
+    timing = decode_timing(stdout)
     if not timing["keyframes"]:
         raise FFmpegError("未找到可用关键帧")
     temporary = filename.with_name(f"timing-{new_id()}.tmp")
