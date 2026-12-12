@@ -42,3 +42,18 @@ test('a buffered target replaces a pending cold seek immediately', () => {
   vi.runAllTimers()
   expect(received).toEqual([1, 12])
 })
+
+test('drag previews cancel an outstanding click and release commits immediately', () => {
+  const { slider, seek, received } = setup()
+  seek(1)
+  seek(2)
+  const drag = (type: string, detail: number) => slider.dispatchEvent(new CustomEvent(type, { detail }))
+  drag('drag-start', 3)
+  drag('drag-value-change', 7)
+  expect(received).toEqual([1])
+  drag('drag-end', 8)
+  seek(8)
+  expect(received).toEqual([1, 8])
+  vi.runAllTimers()
+  expect(received).toEqual([1, 8])
+})

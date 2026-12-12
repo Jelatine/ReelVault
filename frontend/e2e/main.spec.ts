@@ -1338,5 +1338,12 @@ test('连续点击进度条立即响应首次并合并后续未缓冲跳转', as
   }
   await expect.poll(() => media.evaluate((v: HTMLVideoElement) => Math.round(v.currentTime))).toBe(14)
   await expect(media).toHaveAttribute('data-seeks', '2')
+  await page.mouse.move(box.x + 0.2 * box.width, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 0.5 * box.width, box.y + box.height / 2, { steps: 12 })
+  await expect(media).toHaveAttribute('data-seeks', '2')
+  await page.mouse.up()
+  await expect.poll(() => media.evaluate((v: HTMLVideoElement) => Math.round(v.currentTime))).toBe(10)
+  await expect(media).toHaveAttribute('data-seeks', '3')
   expect((await page.request.get(url, { timeout: 3000 })).ok()).toBe(true)
 })
