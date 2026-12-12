@@ -1309,7 +1309,7 @@ test('设置分类深链接、跨分类搜索和手机视频库空状态', async
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
-test('连续点击进度条只执行最后一次跳转', async ({ page }) => {
+test('连续点击进度条立即响应首次并合并后续未缓冲跳转', async ({ page }) => {
   await login(page)
   const sample = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i',
     'testsrc2=size=320x240:rate=25:duration=20', '-c:v', 'libx264', '-g', '25',
@@ -1325,6 +1325,8 @@ test('连续点击进度条只执行最后一次跳转', async ({ page }) => {
   await expect.poll(() => media.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
   await media.evaluate((v: HTMLVideoElement) => {
     v.pause()
+    // Small fixtures fit entirely in the browser buffer. Simulate cold ranges.
+    Object.defineProperty(v, 'buffered', { configurable: true, get: () => ({ length: 0 }) })
     v.dataset.seeks = '0'
     v.addEventListener('seeking', () => { v.dataset.seeks = String(Number(v.dataset.seeks) + 1) })
   })
@@ -1335,6 +1337,6 @@ test('连续点击进度条只执行最后一次跳转', async ({ page }) => {
     await page.mouse.click(box.x + fraction * box.width, box.y + box.height / 2)
   }
   await expect.poll(() => media.evaluate((v: HTMLVideoElement) => Math.round(v.currentTime))).toBe(14)
-  await expect(media).toHaveAttribute('data-seeks', '1')
+  await expect(media).toHaveAttribute('data-seeks', '2')
   expect((await page.request.get(url, { timeout: 3000 })).ok()).toBe(true)
 })

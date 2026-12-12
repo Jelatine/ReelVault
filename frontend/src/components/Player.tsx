@@ -8,6 +8,7 @@ import { defaultLayoutIcons, DefaultVideoLayout } from '@vidstack/react/player/l
 import { forwardRef, useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Group, Text } from '@mantine/core'
 import { useMediaQuery, useMergedRef } from '@mantine/hooks'
+import { installSliderSeek } from '../lib/slider-seek'
 import { installTouchPlayer } from '../lib/touch-player'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
@@ -47,30 +48,7 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
   useEffect(() => {
     const root = touchRoot.current
     if (!root) return
-    // Keep Vidstack's seek handling (including drag completion), but only
-    // send the last slider position in a burst to the media provider.
-    let timer: number | undefined
-    let replay: Event | undefined
-    const onSeek = (event: Event) => {
-      if (event === replay) return
-      window.clearTimeout(timer)
-      const target = event.target
-      if (!(target instanceof Element) || !target.closest('[data-media-time-slider]')) return
-      event.stopPropagation()
-      timer = window.setTimeout(() => {
-        replay = event
-        try {
-          if (root.contains(target)) target.dispatchEvent(event)
-        } finally {
-          replay = undefined
-        }
-      }, 160)
-    }
-    root.addEventListener('media-seek-request', onSeek, true)
-    return () => {
-      window.clearTimeout(timer)
-      root.removeEventListener('media-seek-request', onSeek, true)
-    }
+    return installSliderSeek(root)
   }, [source, hlsUrl])
   const touchHold = useRef(false)
   const touch = useMediaQuery('(any-pointer: coarse)')
