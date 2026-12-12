@@ -589,3 +589,43 @@ def test_invalid_params(client: TestClient, clip: dict[str, Any]) -> None:
 def test_atempo_chain() -> None:
     assert atempo_chain(4) == "atempo=2.0,atempo=2.000000"
     assert atempo_chain(0.25) == "atempo=0.5,atempo=0.500000"
+
+
+@pytest.mark.parametrize("audio", [True, False])
+def test_sparse_precise_trim(tmp_path: Path, audio: bool) -> None:
+    source = make_video(tmp_path / "src.mp4", duration=16, size="128x96", audio=audio)
+    info = MediaInfo(
+        duration=16, audio_index=1 if audio else None, audio_codec="aac" if audio else None
+    )
+    params = ops.TrimParams(
+        segments=[ops.Segment(start=14.12, end=15.12), ops.Segment(start=2.24, end=2.84)]
+    )
+    out = tmp_path / "out.mp4"
+    plan = ops.plan_trim(params, (source, info), out)
+    args = plan.commands[0]
+    assert [args[i + 1] for i, arg in enumerate(args) if arg == "-ss"] == ["14", "2"]
+    subprocess.run(["ffmpeg", "-v", "error", *args], check=True)
+    streams = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,nb_frames,duration",
+            "-of",
+            "csv=p=0",
+            str(out),
+        ],
+        text=True,
+    ).splitlines()
+    assert len(streams) == 1 + int(audio)
+    assert streams[0].split(",")[-1] == "40"
+    for stream in streams:
+        assert float(stream.split(",")[1]) == pytest.approx(1.6, abs=0.04)
+
+
+@pytest.mark.parametrize("starts", [[0, 2], [0, 20, 40, 60, 80]])
+def test_dense_or_many_cuts_share_decoder(starts: list[int]) -> None:
+    params = ops.TrimParams(segments=[ops.Segment(start=s, end=s + 1) for s in starts])
+    plan = ops.plan_trim(params, (Path("src.mp4"), MediaInfo(duration=90)), Path("out.mp4"))
+    assert plan.commands[0].count("-i") == 1

@@ -629,10 +629,20 @@ def plan_trim(p: TrimParams, src: Source, out: Path, tmp: Path | None = None) ->
         args += [*subtitle_codec(info), *MP4_FLAGS, str(out)]
         return OpPlan([args], total)
 
-    v, a = f"0:{info.video_index}", f"0:{info.audio_index}"
+    # Bound concurrent decoders. For sparse cuts, seek independently instead
+    # of decoding every gap from the start of the file to the last cut.
+    sparse = len(segs) <= 4 and max(end for _, end in segs) - total >= max(10, total)
+    args = [] if sparse else ["-i", str(path)]
     has_audio = info.audio_index is not None
     chains, labels = [], []
     for i, (s, e) in enumerate(segs):
+        index = i if sparse else 0
+        if sparse:
+            # Seek to whole seconds and keep the fractional cut in the filter.
+            offset = int(s)
+            s, e = s - offset, e - offset
+            args += ["-ss", str(offset), "-t", f"{e:.3f}", "-i", str(path)]
+        v, a = f"{index}:{info.video_index}", f"{index}:{info.audio_index}"
         chains.append(f"[{v}]trim=start={s:.3f}:end={e:.3f},setpts=PTS-STARTPTS[v{i}]")
         labels.append(f"[v{i}]")
         if has_audio:
@@ -641,7 +651,7 @@ def plan_trim(p: TrimParams, src: Source, out: Path, tmp: Path | None = None) ->
     n = len(segs)
     graph = ";".join(chains) + ";" + "".join(labels)
     graph += f"concat=n={n}:v=1:a={1 if has_audio else 0}[v]" + ("[a]" if has_audio else "")
-    args = ["-i", str(path), "-filter_complex", graph, "-map", "[v]"]
+    args += ["-filter_complex", graph, "-map", "[v]"]
     if has_audio:
         args += ["-map", "[a]", *aac()]
     args += [*video_target(info).args(p.crf), *MP4_FLAGS, str(out)]
