@@ -277,6 +277,7 @@ Ubuntu 22.04/24.04 的安装与升级已在 [GitHub 托管虚拟机验证](https
 | `REELVAULT_INTEGRITY_CHECK` | `true` | 入库后以最低优先级完整解码一次（`-v error -f null -`）并记录解码错误；`false` 关闭，仍可在详情页手动检查 |
 | `REELVAULT_DEINTERLACE_MODE` | `frame` | 隔行源重编码时的去隔行方式：`frame` 每帧输出一帧（保持帧率）；`field` 每场输出一帧（`bwdif=send_field`，帧率翻倍，动作更流畅，文件更大），合并、转场、片段效果、HLS 与最高帧率限制随之使用翻倍后的帧率 |
 | `REELVAULT_FFMPEG_THREADS` | `0` | FFmpeg 编解码与滤镜线程预算，0–256；`0` 由 FFmpeg 自动选择，不是进程 CPU 硬上限 |
+| `REELVAULT_EDIT_PRIORITY` | `true` | 编辑任务运行时暂缓目录监控、入库和派生文件生成，暂停完整性检查、缩略图及媒体探测。正在进行的入库编码阶段会先完成。最后一个编辑任务结束或手动暂停后恢复后台工作，保留手动暂停状态。 |
 | `REELVAULT_FFMPEG_HARDWARE_SCALE` | `false` | 普通压缩允许硬件缩放，降低 CPU 占用，可能改变画质与文件大小 |
 | `REELVAULT_FFMPEG_HARDWARE_WORKERS` | `2` | 硬件编码并发上限，1–32，同时受总任务并发限制 |
 | `REELVAULT_FFMPEG_STALL_TIMEOUT` | `600` | FFmpeg 连续无进展超时秒数，0–86400；暂停不计时，单帧扫描步骤除外，`0` 关闭 |

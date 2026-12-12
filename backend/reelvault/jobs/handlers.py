@@ -153,6 +153,7 @@ async def ingest(ctx: JobContext, job: Job) -> None:
         _update(ctx, video_id, has_poster=True)
 
         ctx.check_canceled()
+        await ctx.before_derived_stage()
         ctx.stage(2, steps, "生成预览片段")
         preview_encoding = await derive.make_preview(
             s.ffmpeg,
@@ -166,6 +167,7 @@ async def ingest(ctx: JobContext, job: Job) -> None:
         _set_job(ctx, job.id, params={**job.params, "preview_encoding": preview_encoding})
         _update(ctx, video_id, has_preview=True)
 
+        await ctx.before_derived_stage()
         cb = ctx.stage(3, steps, "生成进度条缩略图")
         await derive.make_sprite(s.ffmpeg, src, info, out, ctx.handle, cb, ffprobe=s.ffprobe)
         vtt = out / derive.VTT
@@ -173,10 +175,12 @@ async def ingest(ctx: JobContext, job: Job) -> None:
         sprite_url = f"/api/videos/{video_id}/{derive.SPRITE}?v={version}"
         vtt.write_text(vtt.read_text().replace(derive.SPRITE, sprite_url), newline="\n")
         _update(ctx, video_id, has_sprite=True)
+        await ctx.before_derived_stage()
         await _waveform(ctx, video_id, src, info)
 
         playable: str | None = None
         if eager:
+            await ctx.before_derived_stage()
             cb = ctx.stage(4, steps, "转码为浏览器可播放格式")
             target = out / derive.PLAYABLE
             playable_encoding = await derive.make_playable(

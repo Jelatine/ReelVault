@@ -12,7 +12,7 @@
 - [ ] 降低首次建索引耗时。评估空闲预建、超长视频分块索引与内存预算，验证高密度关键帧素材的传输量。
 - [x] 单输入 SDR 压缩优先尝试硬件帧直传，硬件缩放按需开启。VideoToolbox 本机验证，NVENC 和 VAAPI 覆盖命令及回退测试。
 - [ ] 在 NVIDIA 和 Linux VAAPI 设备实测直传及缩放，记录 CPU、输出体积、画质和耗时。单独评估 QSV 设备初始化与回退。
-- [ ] 对比导出时暂停后台扫描、预览和完整性检查对交互延迟的影响。
+- [x] 编辑运行时推迟目录监控和预览阶段，暂停完整性检查、缩略图和探测。对照测试见 `validation/edit-priority-macos.json`，复测用 `cd backend && uv run python -m benchmarks.edit_load`。
 
 ### 第二阶段 · Rust 试点与迁移决策
 
