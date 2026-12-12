@@ -41,16 +41,18 @@ fn micros(text: &str) -> Option<i64> {
     Some(if negative { -value } else { value })
 }
 
-fn parse(raw: &[u8]) -> Option<(Vec<f64>, Vec<f64>)> {
-    let probe: Probe = serde_json::from_slice(raw).ok()?;
-    let start = micros(probe.format.and_then(|f| f.start_time).unwrap_or("0"))?;
+fn parse(raw: &[u8]) -> Result<(Vec<f64>, Vec<f64>), &'static str> {
+    let probe: Probe =
+        serde_json::from_slice(raw).map_err(|_| "unsupported FFprobe JSON structure")?;
+    let start = micros(probe.format.and_then(|f| f.start_time).unwrap_or("0"))
+        .ok_or("unsupported FFprobe start time")?;
     let mut frames = Vec::with_capacity(probe.frames.len());
     let mut keys = Vec::new();
     for frame in probe.frames {
         let Some(raw) = frame.best_effort_timestamp_time else {
             continue;
         };
-        let pts = micros(raw)? - start;
+        let pts = micros(raw).ok_or("unsupported FFprobe frame timestamp")? - start;
         if pts >= 0 {
             let seconds = pts as f64 / 1_000_000.0;
             frames.push(seconds);
@@ -63,13 +65,13 @@ fn parse(raw: &[u8]) -> Option<(Vec<f64>, Vec<f64>)> {
         values.sort_unstable_by(f64::total_cmp);
         values.dedup();
     }
-    Some((frames, keys))
+    Ok((frames, keys))
 }
 
 #[pyfunction]
 fn parse_timing(py: Python<'_>, raw: &[u8]) -> PyResult<(Vec<f64>, Vec<f64>)> {
     py.allow_threads(|| parse(raw))
-        .ok_or_else(|| PyValueError::new_err("unsupported FFprobe timestamp format"))
+        .map_err(PyValueError::new_err)
 }
 
 #[pymodule]

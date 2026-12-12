@@ -232,3 +232,15 @@ def test_native_timing_matches_python() -> None:
         assert timing.parse_timing(sample) == {"frames": a, "keyframes": b}
     with pytest.raises(ValueError):
         native.parse_timing(b'{"frames":[{"best_effort_timestamp_time":"0.12345678"}]}')
+
+
+def test_rust_timing_logs(caplog: pytest.LogCaptureFixture) -> None:
+    pytest.importorskip("reelvault_native")
+    caplog.set_level("INFO", logger=timing.__name__)
+    timing.log_timing_backend()
+    timing.decode_timing(b'{"frames":[{"key_frame":1,"best_effort_timestamp_time":"1"}]}')
+    timing.decode_timing(b'{"frames":[{"best_effort_timestamp_time":"0.12345678"}]}')
+    assert "Rust timing parser enabled" in caplog.text
+    assert "frames=1 keyframes=1 elapsed_ms=" in caplog.text
+    assert "falling back to Python (unsupported FFprobe frame timestamp)" in caplog.text
+    assert "0.12345678" not in caplog.text

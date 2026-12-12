@@ -68,6 +68,7 @@ from .media.capabilities import detect_capabilities
 from .media.color import DEINTERLACE, detect_tone_mapper
 from .media.encoding import detect_encoders
 from .media.ffmpeg import ffmpeg_version
+from .media.timing import log_timing_backend
 from .migrate import upgrade
 from .models import AuditEvent, HlsPackage, RuntimeSetting, Upload, User, Video
 from .observability import audit, prune_audit
@@ -337,6 +338,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             details={"applied_event_id": applied.id, "to_version": __version__},
                         )
                 db.commit()
+            log_timing_backend()
             log.info("ReelVault %s ready, data dir %s", __version__, settings.data_dir)
             try:
                 yield

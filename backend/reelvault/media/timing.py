@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import bisect
 import json
+import logging
 import math
 import mmap
 import sys
 from array import array
 from contextlib import suppress
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 from weakref import WeakValueDictionary
 
@@ -18,10 +20,21 @@ from ..config import Settings
 from ..models import new_id
 from .ffmpeg import FFmpegError, ProcessHandle, run_command
 
+log = logging.getLogger(__name__)
+_native_error = "module unavailable"
+
 try:
     import reelvault_native
-except ImportError:
+except ImportError as exc:
     reelvault_native = None
+    _native_error = str(exc)
+
+
+def log_timing_backend() -> None:
+    if reelvault_native is None:
+        log.info("Rust timing parser unavailable (%s), using Python", _native_error)
+    else:
+        log.info("Rust timing parser enabled (reelvault_native)")
 
 
 def parse_timing(data: dict[str, Any]) -> dict[str, list[float]]:
@@ -157,12 +170,20 @@ def _cached(path: Path, signature: Signature) -> Index | None:
 
 def decode_timing(stdout: bytes) -> Index:
     if reelvault_native is not None:
+        started = perf_counter()
         try:
             frames, keys = reelvault_native.parse_timing(stdout)
+        except ValueError as exc:
+            log.info("Rust timing parser falling back to Python (%s), bytes=%d", exc, len(stdout))
+        else:
+            log.info(
+                "Rust timing parsed bytes=%d frames=%d keyframes=%d elapsed_ms=%.2f",
+                len(stdout),
+                len(frames),
+                len(keys),
+                (perf_counter() - started) * 1000,
+            )
             return {"frames": frames, "keyframes": keys}
-        except ValueError:
-            # Rare encodings and finer-than-microsecond data use Python rounding.
-            pass
     return parse_timing(json.loads(stdout))
 
 
