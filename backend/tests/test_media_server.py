@@ -38,3 +38,33 @@ def test_loopback_grants(tmp_path):
             await server.stop()
 
     asyncio.run(run())
+
+
+def test_new_seek_interrupts_oldest_blocked_response(tmp_path):
+    path = tmp_path / "large.mp4"
+    with path.open("wb") as f:
+        f.truncate(128 * 1024**2)
+
+    async def run():
+        server = MediaServer()
+        connections = []
+        try:
+            url = await server.issue(path, "video/mp4", ORIGIN)
+            token = url.split("/")[-1]
+            for _ in range(3):
+                reader, writer = await asyncio.open_connection("127.0.0.1", server.port)
+                connections.append((reader, writer))
+                writer.write(f"GET /{token} HTTP/1.1\r\nOrigin: {ORIGIN}\r\n\r\n".encode())
+                assert b"200 OK" in await reader.readuntil(b"\r\n\r\n")
+                assert await reader.read(1)
+            body = await asyncio.wait_for(connections[0][0].read(), 2)
+            assert len(body) < path.stat().st_size - 1
+            async with httpx.AsyncClient(trust_env=False) as client:
+                part = await client.get(url, headers={"Origin": ORIGIN, "Range": "bytes=123-"})
+                assert len(part.content) == 8 * 1024**2
+        finally:
+            for _, writer in connections:
+                writer.close()
+            await server.stop()
+
+    asyncio.run(run())

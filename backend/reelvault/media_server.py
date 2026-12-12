@@ -11,6 +11,8 @@ import secrets
 import sys
 from pathlib import Path
 
+from .playback_metrics import active, cancel
+
 log = logging.getLogger(__name__)
 
 
@@ -19,7 +21,26 @@ class MediaServer:
         self.lock = asyncio.Lock()
         self.process: asyncio.subprocess.Process | None = None
         self.port = 0
+        self.reader: asyncio.Task[None] | None = None
         self.secret = secrets.token_bytes(32)
+
+    async def _metrics(self, stream: asyncio.StreamReader) -> None:
+        gauge = active.labels("rust")
+        current = 0
+        try:
+            async for line in stream:
+                if line == b"start\n":
+                    current += 1
+                    gauge.inc()
+                elif line == b"done\n" or line.startswith(b"cancel "):
+                    current -= 1
+                    gauge.dec()
+                    if line.startswith(b"cancel "):
+                        cancel.labels("rust").observe(float(line.split()[1]))
+                else:
+                    log.warning("Local media worker: %s", line.decode(errors="replace").strip())
+        finally:
+            gauge.dec(current)
 
     async def _start(self) -> None:
         self.process = await asyncio.create_subprocess_exec(
@@ -28,7 +49,10 @@ class MediaServer:
             "import reelvault_native as n; n.serve_media()",
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
         )
+        assert self.process.stderr
+        self.reader = asyncio.create_task(self._metrics(self.process.stderr))
         assert self.process.stdout
         self.port = int(await self.process.stdout.readline())
         log.info("Local media server ready on 127.0.0.1:%d", self.port)
@@ -42,6 +66,9 @@ class MediaServer:
                 with contextlib.suppress(ProcessLookupError):
                     proc.kill()
             await proc.wait()
+            if self.reader:
+                await self.reader
+                self.reader = None
 
     async def issue(self, path: Path, mime: str, origin: str) -> str | None:
         try:

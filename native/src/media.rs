@@ -23,10 +23,55 @@ struct Grant {
 }
 
 struct Session {
+    active: Mutex<Vec<Arc<Transfer>>>,
     file: File,
     size: u64,
     origin: String,
     mime: String,
+}
+
+struct Transfer {
+    socket: TcpStream,
+    cancelled: Mutex<Option<Instant>>,
+}
+
+impl Session {
+    fn send(&self, socket: &mut TcpStream, start: u64, end: u64) -> io::Result<()> {
+        let current = Arc::new(Transfer {
+            socket: socket.try_clone()?,
+            cancelled: Mutex::default(),
+        });
+        {
+            let mut active = self.active.lock().unwrap();
+            // Allow parallel metadata and playback reads. A newer seek takes
+            // precedence over an abandoned write blocked in the kernel.
+            if active.len() >= 2 {
+                let old = active.remove(0);
+                *old.cancelled.lock().unwrap() = Some(Instant::now());
+                let _ = old.socket.shutdown(std::net::Shutdown::Both);
+            }
+            active.push(current.clone());
+        }
+        eprintln!("start");
+        let result = transfer(&self.file, socket, start, end);
+        let finished = Instant::now();
+        self.active
+            .lock()
+            .unwrap()
+            .retain(|t| !Arc::ptr_eq(t, &current));
+        let cancelled = *current.cancelled.lock().unwrap();
+        drop(current);
+        if result.is_err() || cancelled.is_some() {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+            eprintln!(
+                "cancel {}",
+                cancelled.unwrap_or(finished).elapsed().as_secs_f64()
+            );
+        } else {
+            eprintln!("done");
+        }
+        result
+    }
 }
 
 type Sessions = Arc<Mutex<HashMap<String, (Instant, Arc<Session>)>>>;
@@ -40,6 +85,7 @@ fn grant(sessions: &Sessions, g: Grant) -> io::Result<()> {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let session = Session {
+        active: Mutex::default(),
         file,
         size: meta.len(),
         origin: g.origin,
@@ -123,7 +169,7 @@ fn handle(mut socket: TcpStream, sessions: &Sessions) -> io::Result<()> {
     };
     write!(socket,"HTTP/1.1 {status}\r\n{cors}Accept-Ranges: bytes\r\nContent-Type: {}\r\nContent-Length: {}\r\n\r\n",session.mime,end-start)?;
     if req.method == Some("GET") {
-        transfer(&session.file, &mut socket, start, end)?;
+        session.send(&mut socket, start, end)?;
     }
     Ok(())
 }
