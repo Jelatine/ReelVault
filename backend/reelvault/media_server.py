@@ -1,0 +1,82 @@
+"""Lazy, loopback-only Rust subprocess. The pipe is its only control channel."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hmac
+import json
+import logging
+import secrets
+import sys
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+
+class MediaServer:
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.process: asyncio.subprocess.Process | None = None
+        self.port = 0
+        self.secret = secrets.token_bytes(32)
+
+    async def _start(self) -> None:
+        self.process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            "import reelvault_native as n; n.serve_media()",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+        )
+        assert self.process.stdout
+        self.port = int(await self.process.stdout.readline())
+        log.info("Local media server ready on 127.0.0.1:%d", self.port)
+
+    async def stop(self) -> None:
+        proc, self.process = self.process, None
+        if proc:
+            if proc.stdin:
+                proc.stdin.close()
+            if proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+            await proc.wait()
+
+    async def issue(self, path: Path, mime: str, origin: str) -> str | None:
+        try:
+            import reelvault_native
+
+            if not hasattr(reelvault_native, "serve_media"):
+                return None
+        except (ImportError, OSError):
+            return None
+        # Bound queueing as well as startup. Never reuse a pipe after a lost ack.
+        try:
+            async with asyncio.timeout(1.5):
+                async with self.lock:
+                    try:
+                        if not self.process or self.process.returncode is not None:
+                            await self._start()
+                        proc = self.process
+                        assert proc and proc.stdin and proc.stdout
+                        grant = {"path": str(path), "origin": origin, "mime": mime}
+                        token = hmac.digest(
+                            self.secret,
+                            secrets.token_bytes(32) + json.dumps(grant).encode(),
+                            "sha256",
+                        ).hex()
+                        proc.stdin.write(json.dumps(dict(grant, token=token)).encode() + b"\n")
+                        await proc.stdin.drain()
+                        reply = await proc.stdout.readline()
+                        if reply == b"false\n":
+                            return None
+                        if reply != b"true\n":
+                            raise OSError("media process unavailable")
+                        return f"http://127.0.0.1:{self.port}/{token}"
+                    except (asyncio.CancelledError, OSError, ValueError):
+                        await self.stop()
+                        raise
+        except (OSError, ValueError) as exc:
+            log.warning("Using standard video stream: %s", exc)
+            return None

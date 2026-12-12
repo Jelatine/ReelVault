@@ -69,6 +69,7 @@ from .media.color import DEINTERLACE, detect_tone_mapper
 from .media.encoding import detect_encoders
 from .media.ffmpeg import ffmpeg_version
 from .media.timing import log_timing_backend
+from .media_server import MediaServer
 from .migrate import upgrade
 from .models import AuditEvent, HlsPackage, RuntimeSetting, Upload, User, Video
 from .observability import audit, prune_audit
@@ -344,6 +345,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             try:
                 yield
             finally:
+                await app.state.media_server.stop()
                 await importer.stop()
                 maintenance.cancel()
                 verification.cancel()
@@ -358,6 +360,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="ReelVault", version=__version__, lifespan=lifespan)
     install_error_handlers(app)
     app.state.settings = settings
+    app.state.media_server = MediaServer()
     app.state.restart_requested = False
     app.state.totp_limiter = LoginLimiter(5, 15 * 60)
     app.state.login_limiter = LoginLimiter(

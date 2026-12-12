@@ -74,7 +74,15 @@ fn parse_timing(py: Python<'_>, raw: &[u8]) -> PyResult<(Vec<f64>, Vec<f64>)> {
         .map_err(PyValueError::new_err)
 }
 
+mod media;
+
+#[pyfunction]
+fn serve_media(py: Python<'_>) -> PyResult<()> {
+    Ok(py.allow_threads(media::serve)?)
+}
+
 #[pymodule]
 fn reelvault_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(serve_media, m)?)?;
     m.add_function(wrap_pyfunction!(parse_timing, m)?)
 }
