@@ -6,3 +6,6 @@ build-backend = "maturin"
 name = "reelvault-native"
 requires-python = ">=3.11"
 dynamic = ["version"]
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "Cargo.lock" }, { file = "src/**/*.rs" }]

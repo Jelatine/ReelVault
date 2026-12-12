@@ -212,7 +212,11 @@ tail -f ~/ReelVault/reelvault.log            # 查看日志
 ```powershell
 winget install --id astral-sh.uv -e
 winget install --id Gyan.FFmpeg -e
+winget install --id Rustlang.Rustup -e
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --interactive
 ```
+
+在 Visual Studio 安装器中勾选「使用 C++ 的桌面开发」（含 MSVC 和 Windows SDK）。重新打开 PowerShell，运行 `cargo --version` 和 `rustc --version` 确认工具可用。首次启动时 uv 自动编译并缓存 Rust 时间戳解析器。启动脚本会先试运行解析器，失败时显示修复步骤并停止启动。HTTP 服务仍由 Python 提供，日志出现 `Rust timing parser enabled` 表示加速已启用。
 
 **2. 获取程序**：从 [Releases](https://github.com/Jelatine/ReelVault/releases) 下载 `reelvault-<版本>.tar.gz`（已包含构建好的前端，无需 Node.js）并解压。启动脚本从 v0.3.1 之后的版本开始包含在发布包中：
 

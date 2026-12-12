@@ -40,6 +40,8 @@ docker:
 package: build
 	rm -rf dist/reelvault-$(VERSION) && mkdir -p dist/reelvault-$(VERSION)/backend
 	cp -r backend/reelvault backend/pyproject.toml backend/uv.lock backend/.python-version dist/reelvault-$(VERSION)/backend/
+	mkdir -p dist/reelvault-$(VERSION)/native
+	cp -r native/src native/Cargo.toml native/Cargo.lock native/pyproject.toml dist/reelvault-$(VERSION)/native/
 	mkdir -p dist/reelvault-$(VERSION)/vision
 	cp vision/pyproject.toml vision/uv.lock vision/Dockerfile vision/compose.yml vision/compose.faces.yml vision/README.md vision/.dockerignore dist/reelvault-$(VERSION)/vision/
 	cp -r vision/reelvault_vision dist/reelvault-$(VERSION)/vision/

@@ -93,6 +93,27 @@ if (-not $static) {
     Fail "尚未构建前端。使用发布包，或在源码目录运行：cd frontend; npm ci; npm run build"
 }
 
+Set-Location $Backend
+$uvArgs = @("run", "--frozen", "--no-dev", "--with", "../native")
+if (-not (Test-Path "..\native\Cargo.toml")) {
+    Fail "缺少 native 目录。请下载包含 native 源码的完整发布包或仓库，解压后重新运行 deploy\windows\start.cmd。"
+}
+Write-Host "正在检查 Rust 时间戳解析器，首次启动需要编译，请稍候..."
+$check = "import json, reelvault_native as n; n.parse_timing(json.dumps(dict(frames=[])).encode())"
+& $Uv @uvArgs python -c $check
+if ($LASTEXITCODE -ne 0) {
+    Fail @"
+Rust 解析器构建或加载失败，服务未启动。请在 PowerShell 中检查以下步骤：
+1. 安装 Rust：winget install --id Rustlang.Rustup -e
+2. 安装 Visual Studio Build Tools：winget install --id Microsoft.VisualStudio.2022.BuildTools -e --interactive
+   在安装器中勾选「使用 C++ 的桌面开发」，包含 MSVC 和 Windows SDK。
+3. 重新打开终端，执行 cargo --version 和 rustc --version，检查网络后在项目根目录重试 .\deploy\windows\start.cmd。
+   如果仍失败，请查看前台启动时 uv 输出的具体错误。
+"@
+}
+Write-Host "Rust 时间戳解析器已就绪，HTTP 服务由 Python 提供。"
+$uvArgs += @("python", "-m", "reelvault")
+
 # ------------------------------------------------------------------ install
 
 if ($Install) {
@@ -122,8 +143,6 @@ $env:PYTHONUTF8 = "1"
 # downloading the new release instead. Set to true in reelvault.env to opt in.
 if (-not $env:REELVAULT_ALLOW_SELF_UPDATE) { $env:REELVAULT_ALLOW_SELF_UPDATE = "false" }
 
-$uvArgs = @("run", "--frozen", "--no-dev", "--project", $Backend, "reelvault")
-Set-Location $Backend
 while ($true) {
     if ($Background) {
         if (Test-Path $Log) { Move-Item -Force $Log "$Log.1" }

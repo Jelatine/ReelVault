@@ -86,6 +86,7 @@ try {
     Wait-Health $taskPort $taskData
     $log = Get-Content (Join-Path $taskData "reelvault.log") -Raw
     if ($log -notmatch "Uvicorn running") { throw "server log missing startup line:`n$log" }
+    if ($log -notmatch "Rust timing parser enabled") { throw "Rust parser not enabled:`n$log" }
     Write-Host "ok: scheduled task serves and logs"
 } catch {
     Get-ScheduledTaskInfo -TaskName ReelVault -ErrorAction SilentlyContinue | Format-List | Out-String
