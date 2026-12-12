@@ -1,0 +1,129 @@
+{
+  "platform": "macOS-15.7.4-arm64-arm-64bit",
+  "family": "videotoolbox",
+  "device": null,
+  "ffmpeg": "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers",
+  "passed": true,
+  "runs": [
+    {
+      "direct": false,
+      "height": 720,
+      "iteration": 1,
+      "elapsed_s": 0.579452499980107,
+      "cpu_s": 0.275,
+      "bytes": 1418910,
+      "ssim": 0.9878,
+      "encoder": "h264_videotoolbox"
+    },
+    {
+      "direct": true,
+      "height": 720,
+      "iteration": 1,
+      "elapsed_s": 0.5546221249969676,
+      "cpu_s": 0.17600000000000002,
+      "bytes": 1418910,
+      "ssim": 0.9878,
+      "encoder": "h264_videotoolbox"
+    },
+    {
+      "direct": true,
+      "height": 720,
+      "iteration": 2,
+      "elapsed_s": 0.5542400409467518,
+      "cpu_s": 0.17200000000000001,
+      "bytes": 1418910,
+      "ssim": 0.9878,
+      "encoder": "h264_videotoolbox"
+    },
+    {
+      "direct": false,
+      "height": 720,
+      "iteration": 2,
+      "elapsed_s": 0.5782046249369159,
+      "cpu_s": 0.276,
+      "bytes": 1418910,
+      "ssim": 0.9878,
+      "encoder": "h264_videotoolbox"
+    },
+    {
+      "direct": false,
+      "height": 720,
+      "iteration": 3,
+      "elapsed_s": 0.5783760839840397,
+      "cpu_s": 0.274,
+      "bytes": 1418910,
+      "ssim": 0.9878,
+      "encoder": "h264_videotoolbox"
+    },
+    {
+      "direct": true,
+      "height": 720,
+      "iteration": 3,
+      "elapsed_s": 0.5521782499272376,
+      "cpu_s": 0.17500000000000002,
+      "bytes": 1418910,
+      "ssim": 0.9878,
+      "encoder": "h264_videotoolbox"
+    },
+    {
+      "direct": false,
+      "height": 360,
+      "iteration": 1,
+      "elapsed_s": 0.4073461659718305,
+      "cpu_s": 0.323,
+      "bytes": 437372,
+      "ssim": 0.9926,
+      "encoder": "h264_videotoolbox"
+    },
+    {
+      "direct": true,
+      "height": 360,
+      "iteration": 1,
+      "elapsed_s": 0.4000045829452574,
+      "cpu_s": 0.15,
+      "bytes": 487043,
+      "ssim": 0.9872,
+      "encoder": "h264_videotoolbox"
+    },
+    {
+      "direct": true,
+      "height": 360,
+      "iteration": 2,
+      "elapsed_s": 0.3961948750074953,
+      "cpu_s": 0.161,
+      "bytes": 487043,
+      "ssim": 0.9872,
+      "encoder": "h264_videotoolbox"
+    },
+    {
+      "direct": false,
+      "height": 360,
+      "iteration": 2,
+      "elapsed_s": 0.4035714160418138,
+      "cpu_s": 0.316,
+      "bytes": 437372,
+      "ssim": 0.9926,
+      "encoder": "h264_videotoolbox"
+    },
+    {
+      "direct": false,
+      "height": 360,
+      "iteration": 3,
+      "elapsed_s": 0.40291620895732194,
+      "cpu_s": 0.308,
+      "bytes": 437372,
+      "ssim": 0.9926,
+      "encoder": "h264_videotoolbox"
+    },
+    {
+      "direct": true,
+      "height": 360,
+      "iteration": 3,
+      "elapsed_s": 0.3934723329730332,
+      "cpu_s": 0.152,
+      "bytes": 487043,
+      "ssim": 0.9872,
+      "encoder": "h264_videotoolbox"
+    }
+  ]
+}

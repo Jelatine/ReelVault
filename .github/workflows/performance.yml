@@ -1,6 +1,16 @@
 name: Fixed-machine media benchmarks
 on:
   workflow_dispatch:
+    inputs:
+      device:
+        description: Also measure the selected hardware on this host
+        type: choice
+        default: none
+        options: [none, videotoolbox, nvenc, vaapi, qsv]
+      render_node:
+        description: Linux render node for VAAPI or QSV
+        type: string
+        default: /dev/dri/renderD128
 permissions:
   contents: read
 concurrency:
@@ -27,6 +37,17 @@ jobs:
           for suite in edit_load trim_cases native_timing; do
             .venv/bin/python -m "benchmarks.$suite" | tee "$RUNNER_TEMP/$GITHUB_RUN_ID/$suite.json"
           done
+      - name: Verify device-frame transfer, scaling and quality
+        if: inputs.device != 'none'
+        env:
+          FAMILY: ${{ inputs.device }}
+          DEVICE: ${{ inputs.render_node }}
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          .venv/bin/python -m benchmarks.device_frames "$FAMILY" --device "$DEVICE" \
+            | tee "$RUNNER_TEMP/$GITHUB_RUN_ID/$FAMILY.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

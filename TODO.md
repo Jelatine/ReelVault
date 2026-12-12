@@ -11,7 +11,8 @@
 - [x] 按源文件签名合并同类交互请求，后台任务独立控制暂停和取消。在线程中解析和写入 JSON，短视频保留最近一个索引。编辑器按 60 秒窗口读取帧时间戳，保留全局帧号和全部关键帧。已覆盖旧缓存、源文件替换、取消和缓存损坏。
 - [x] 低优先级完整性检查后可选预建。65,536 帧以上分块写入可重建的时间戳文件，窗口使用内存映射二分查找。2 小时 60 fps 全关键帧模拟素材的 60 秒窗口从 4,507,312 降到 37,913 字节，快速剪辑单独请求关键帧。未预建时首次仍需全片解码。
 - [x] 单输入 SDR 压缩优先尝试硬件帧直传，硬件缩放按需开启。VideoToolbox 本机验证，NVENC 和 VAAPI 覆盖命令及回退测试。
-- [ ] 在 NVIDIA 和 Linux VAAPI 设备实测直传及缩放，记录 CPU、输出体积、画质和耗时。单独评估 QSV 设备初始化与回退。
+- [ ] 在 NVIDIA 和 Linux VAAPI 设备实测直传及缩放，记录 CPU、输出体积、画质和耗时。当前 Apple Silicon 主机及 Docker 无对应设备，旧版验证报告不覆盖新路径。
+- [x] 新增 `benchmarks.device_frames`，可在固定运行器手动选择设备。独立验证 QSV 初始化命令与编码失败的软件回退，生产路径保持不变。VideoToolbox 三轮原始对照数据见 `validation/device-frames-videotoolbox.json`。
 - [x] 编辑运行时推迟目录监控和预览阶段，暂停完整性检查、缩略图和探测。对照测试见 `validation/edit-priority-macos.json`，复测用 `cd backend && uv run python -m benchmarks.edit_load`。
 
 ### 第二阶段 · Rust 试点与迁移决策
