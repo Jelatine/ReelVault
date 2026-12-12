@@ -29,3 +29,16 @@ test('first click is immediate, only the final repeat survives, disposal cancels
   vi.runAllTimers()
   expect(received).toEqual([1, 3, 4])
 })
+
+test('a buffered target replaces a pending cold seek immediately', () => {
+  const { root, seek, received } = setup()
+  Object.defineProperty(root.querySelector('video'), 'buffered', {
+    value: { length: 1, start: () => 10, end: () => 15 },
+  })
+  seek(1)
+  seek(9)
+  seek(12)
+  expect(received).toEqual([1, 12])
+  vi.runAllTimers()
+  expect(received).toEqual([1, 12])
+})

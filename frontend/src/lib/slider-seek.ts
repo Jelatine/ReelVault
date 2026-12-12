@@ -12,6 +12,13 @@ export function installSliderSeek(root: HTMLElement) {
     const immediate = now - last >= 110
     last = now
     if (immediate) return
+    const time = (event as CustomEvent<number>).detail
+    const buffered = root.querySelector('video')?.buffered
+    if (buffered) {
+      for (let i = 0; i < buffered.length; i++) {
+        if (time >= buffered.start(i) && time < buffered.end(i)) return
+      }
+    }
     event.stopPropagation()
     timer = window.setTimeout(() => {
       replay = event
