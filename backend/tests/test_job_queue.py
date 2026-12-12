@@ -622,3 +622,34 @@ def test_export_defers_only_background_claims(settings: Settings) -> None:
     assert m._next_job({"b"}) is None
     m.exporting = False
     assert m._next_job(set()) == (first.id, ["a"])
+
+
+@pytest.mark.parametrize("exited", [True, False])
+def test_shutdown_waits_for_watcher_after_group_permission_error(settings, monkeypatch, exited):
+    async def scenario():
+        m = manager(settings)
+        ctx = m.running["stopping"] = JobContext(m, "stopping")
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, "-c", "import time; time.sleep(5)"
+        )
+        ctx.handle.process = proc
+
+        def denied():
+            if exited:
+                proc.kill()
+            raise PermissionError("group unavailable")
+
+        monkeypatch.setattr(ctx.handle, "kill_process", denied)
+        try:
+            if exited:
+                await m.stop()
+                assert proc.returncode is not None
+            else:
+                with pytest.raises(PermissionError, match="group unavailable"):
+                    await m.stop()
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+            await proc.wait()
+
+    asyncio.run(scenario())

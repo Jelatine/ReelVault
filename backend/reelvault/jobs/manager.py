@@ -250,14 +250,31 @@ class JobManager:
 
     async def stop(self) -> None:
         self._stopping = True
+        denied: list[tuple[asyncio.subprocess.Process, PermissionError]] = []
         for ctx in list(self.running.values()):
-            ctx.handle.cancel()
+            proc = ctx.handle.process
+            try:
+                ctx.handle.cancel()
+            except PermissionError as exc:
+                if proc is None:
+                    raise
+                # On Darwin a zombie can still pass kill(pid, 0) while killpg
+                # already fails. Let the child watcher confirm exit asynchronously.
+                denied.append((proc, exc))
+        failure = None
+        for proc, error in denied:
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=0.25)
+            except TimeoutError:
+                failure = error
         for t in self._tasks:
             t.cancel()
         for t in self._tasks:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await t
         self._tasks.clear()
+        if failure is not None:
+            raise failure
 
     # ------------------------------------------------------------ API
 
