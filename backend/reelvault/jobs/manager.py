@@ -462,8 +462,8 @@ class JobManager:
         if job.status == "running" and (ctx is None or ctx.finishing):
             raise ValueError("任务正在结束，请刷新后重试")
         if ctx:
-            ctx.manual_pause = True
             ctx.handle.pause()
+            ctx.manual_pause = True
             self._sync_background()
         job.status = "paused"
         job.eta_seconds = None

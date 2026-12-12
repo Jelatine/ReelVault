@@ -426,3 +426,23 @@ def test_restart_cleans_interrupted_transfer_staging_on_each_storage(settings, t
         for folder in roots:
             assert not (folder / ".reelvault-transfer-dead.part").exists()
             assert (folder / "retained.mp4").read_bytes() == b"original video"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process groups")
+def test_zombie_with_visible_pid_and_departed_group(monkeypatch):
+    def denied(pid, sig):
+        raise PermissionError("departed group")
+
+    def no_group(pid):
+        raise ProcessLookupError("zombie")
+
+    monkeypatch.setattr(os, "killpg", denied)
+    monkeypatch.setattr(os, "kill", lambda pid, sig: None)
+    monkeypatch.setattr(os, "getpgid", no_group)
+    handle = ProcessHandle(process=SimpleNamespace(pid=12345, returncode=None), process_group=True)
+    handle.pause()
+    assert handle.paused
+    handle.resume()
+    assert not handle.paused
+    handle.cancel()
+    assert handle.canceled
