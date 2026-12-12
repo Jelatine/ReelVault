@@ -18,7 +18,7 @@
 ### 第二阶段 · Rust 试点与迁移决策
 
 - [x] PyO3 / maturin 帧索引解析试点，保留 Python 回退。43.2 万帧样本的 Python 阶段耗时分别为 JSON 解码 67 ms、时间戳处理 141 ms、结果序列化 57 ms。Rust 合并前两步，独立进程对照见 `validation/native-timing-macos.json`。本机首次 release 构建 7.34 秒（依赖已下载），arm64 wheel 227,034 字节。
-- [ ] 仅在 Web 层仍有可测瓶颈时评估 Axum，先通过现有 API 和数据库兼容性测试。
+- [x] 保留 FastAPI，暂不迁移 Axum。10,000 条临时视频记录，默认列表按 48 条分页。增加 SQLite 排序索引后，请求中位耗时从 17.31 ms 降至 2.64 ms，SQL 执行从 14.54 ms 降至 0.24 ms。详情约 1.17 ms。未发现需要迁移框架的剩余瓶颈。迁移 0038 覆盖升级、降级、再次升级、完整性、排序和筛选，原始数据见 `validation/library-api-macos.json`。
 
 ### CI 重新规划
 

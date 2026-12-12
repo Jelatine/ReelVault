@@ -491,7 +491,7 @@ PR 和推送到 main 或 refactor 分支时，按变更路径运行只读检查�
 
 在 Actions 的 **Integration and compatibility** 中可手动运行完整兼容性测试。工作流进入默认分支后，每周一 03:17 UTC 执行一次。覆盖浏览器编辑与播放、Windows 启动、Ubuntu 安装升级回滚、Docker、S3、Whisper 和视觉服务。测试镜像只在临时运行器本地加载。
 
-**Fixed-machine media benchmarks** 仅从 main 手动运行。固定 Linux 或 macOS 运行器使用 `reelvault-benchmark` 标签，需要 Rust、FFmpeg 和 Python 3.12，原始 JSON 保存 60 天。尚未配置该运行器时，可在开发机执行 `make native-test`，再从 backend 目录依次执行 `.venv/bin/python -m benchmarks.edit_load` 和 `.venv/bin/python -m benchmarks.trim_cases`。使用独立临时视频库，比较同一台机器、相同 FFmpeg 版本下的结果。
+**Fixed-machine media benchmarks** 仅从 main 手动运行。固定 Linux 或 macOS 运行器使用 `reelvault-benchmark` 标签，需要 Rust、FFmpeg 和 Python 3.12，原始 JSON 保存 60 天。尚未配置该运行器时，可在开发机执行 `make native-test`，再从 backend 目录依次执行 `.venv/bin/python -m benchmarks.edit_load`、`.venv/bin/python -m benchmarks.trim_cases` 和 `.venv/bin/python -m benchmarks.library_api`。使用独立临时视频库，比较同一台机器、相同 FFmpeg 版本下的结果。
 
 ## 可选 Rust 帧索引解析器
 

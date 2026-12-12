@@ -34,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/$GITHUB_RUN_ID"
-          for suite in edit_load trim_cases native_timing; do
+          for suite in edit_load trim_cases native_timing library_api; do
             .venv/bin/python -m "benchmarks.$suite" | tee "$RUNNER_TEMP/$GITHUB_RUN_ID/$suite.json"
           done
       - name: Verify device-frame transfer, scaling and quality
