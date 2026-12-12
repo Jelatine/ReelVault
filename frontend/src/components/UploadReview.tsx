@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { tr } from '../lib/i18n'
-import { Alert, Button, Group, ScrollArea, Stack, TagsInput, Text } from '@mantine/core'
+import { Alert, Button, Group, ScrollArea, Stack, Text } from '@mantine/core'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { formatBytes } from '../lib/format'
@@ -9,7 +9,7 @@ import StorageEstimate from './StorageEstimate'
 import { useLocations } from '../lib/locations'
 import StorageSelect from './StorageSelect'
 import type { StorageStatus } from '../lib/storage'
-import { useTags } from '../lib/queries'
+import UploadTags from './UploadTags'
 import FolderSelect from './FolderSelect'
 
 export default function UploadReview({ files, folderId, onStart, onCancel }: {
@@ -22,7 +22,6 @@ export default function UploadReview({ files, folderId, onStart, onCancel }: {
 
   const [folder, setFolder] = useState(folderId)
   const [tags, setTags] = useState<string[]>([])
-  const existing = useTags()
   const catalog = useLocations()
   const [storage, setStorage] = useState<string>()
   const storageId = storage ?? catalog.data?.default_id
@@ -35,8 +34,7 @@ export default function UploadReview({ files, folderId, onStart, onCancel }: {
     </Stack></ScrollArea.Autosize>
     <StorageSelect value={storageId} onChange={setStorage} />
     <FolderSelect label={tr("上传到文件夹")} value={folder} onChange={setFolder} />
-    <TagsInput label={tr("上传视频标签")} placeholder={tr("输入后回车")} value={tags} onChange={setTags}
-      data={existing.data?.map((t) => t.name) ?? []} maxTags={100} />
+    <UploadTags files={files} value={tags} onChange={setTags} />
     {files.some((f) => f.size === 0) && <Alert color="red">{tr("存在空文件，请取消后重新选择。")}</Alert>}
     {estimate.data && <Alert color={estimate.data.sufficient ? (estimate.data.low_space ? 'orange' : 'blue') : 'red'} title={tr('空间预估')}>
       <Text size="sm">{tr('原文件合计 {{size}}。以下为上传和处理所需的保守空间预算，包含临时文件、预览及可能的播放副本，不代表最终占用。', { size: formatBytes(sizes.reduce((total, size) => total + size, 0)) })}</Text>
