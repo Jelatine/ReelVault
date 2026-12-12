@@ -1,0 +1,71 @@
+{
+  "fixture": "Indexed MOV with a repeated 640x360 H.264 test pattern and 192 kHz 8-channel 32-bit silent PCM. Zero blocks stored sparsely on APFS. Measures seek behavior, not full physical disk throughput.",
+  "procedure": "100 random open-ended ranges aborted after first body bytes, then 100 Chromium currentTime changes awaiting seeked, with authenticated /api/folders probes throughout. Times include local client overhead.",
+  "limitations": "An external USB write failed. A fragmented 50 GB sample did not complete initial loading during the pilot. Both final runs used regular sample tables.",
+  "results": [
+    {
+      "range_first_body": {
+        "samples": 100,
+        "p95_ms": 1.763,
+        "max_ms": 93.781
+      },
+      "abort_to_idle": {
+        "samples": 100,
+        "p95_ms": 1.383,
+        "max_ms": 3.566
+      },
+      "cancelled": 100,
+      "active_after": 0,
+      "chromium_seeked": {
+        "samples": 100,
+        "p95_ms": 13.9,
+        "max_ms": 15.5,
+        "duration_s": 1602.1,
+        "requests": 130,
+        "unique_offsets": 128,
+        "max_offset": 10004987904
+      },
+      "browser_close_to_idle_ms": 0.044,
+      "bytes": 10005244427,
+      "api": {
+        "samples": 102,
+        "p95_ms": 6.95,
+        "max_ms": 98.759
+      },
+      "platform": "macOS-15.7.4-arm64-arm-64bit",
+      "targets_passed": true
+    },
+    {
+      "range_first_body": {
+        "samples": 100,
+        "p95_ms": 1.541,
+        "max_ms": 92.645
+      },
+      "abort_to_idle": {
+        "samples": 100,
+        "p95_ms": 1.369,
+        "max_ms": 1.842
+      },
+      "cancelled": 100,
+      "active_after": 0,
+      "chromium_seeked": {
+        "samples": 100,
+        "p95_ms": 12.7,
+        "max_ms": 19.1,
+        "duration_s": 8007.133333,
+        "requests": 126,
+        "unique_offsets": 126,
+        "max_offset": 50007244800
+      },
+      "browser_close_to_idle_ms": 0.04,
+      "bytes": 50007382102,
+      "api": {
+        "samples": 107,
+        "p95_ms": 7.423,
+        "max_ms": 97.172
+      },
+      "platform": "macOS-15.7.4-arm64-arm-64bit",
+      "targets_passed": true
+    }
+  ]
+}

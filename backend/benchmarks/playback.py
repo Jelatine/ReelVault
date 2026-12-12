@@ -113,6 +113,12 @@ async def measure(app, client, origin, path, args):
         report = await ranges(url, origin, size, args.count)
         if args.browser:
             report["chromium_seeked"] = await browser(url, origin, args.count)
+            start = perf_counter()
+            async with asyncio.timeout(5):
+                while metric("active"):
+                    await asyncio.sleep(0.001)
+            report["browser_close_to_idle_ms"] = round(elapsed(start), 3)
+            report["active_after"] = int(metric("active"))
     finally:
         done.set()
         await probe
@@ -121,6 +127,7 @@ async def measure(app, client, origin, path, args):
         report["range_first_body"]["p95_ms"] < 20
         and report["api"]["p95_ms"] < 100
         and report["abort_to_idle"]["max_ms"] < 100
+        and report.get("browser_close_to_idle_ms", 0) < 100
         and report["active_after"] == 0
         and report["cancelled"] == args.count
     )
