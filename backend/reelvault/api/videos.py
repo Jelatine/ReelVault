@@ -36,7 +36,7 @@ from ..locations import library_root
 from ..media import derive
 from ..media.ffmpeg import FFmpegError, ffmpeg_args, run_command
 from ..media.probe import probe
-from ..media.timing import timing_index
+from ..media.timing import timing_index, timing_window
 from ..metadata import MetadataPatch, update_metadata
 from ..models import Folder, Job, Tag, Upload, Video, new_id, utcnow
 from ..observability import audit_request
@@ -735,20 +735,24 @@ def batch(
 async def video_timing(
     video_id: str,
     keyframes_only: bool = False,
+    window_start: int | None = Query(None, ge=0, le=2**31 - 1),
     db: Session = Depends(get_db, scope="function"),
     settings: Settings = Depends(get_settings),
-) -> dict[str, list[float]]:
+) -> dict[str, list[float] | int]:
     video = get_video(db, video_id)
     if video.status != "ready":
         raise APIError(409, "请等待视频处理完成后载入帧索引", code="video_not_ready")
     try:
-        return await timing_index(
+        index = await timing_index(
             settings,
             video.id,
             local_original(settings, video.file_path),
             int((video.meta or {}).get("video_index", 0)),
             keyframes_only=keyframes_only,
         )
+        if window_start is not None and not keyframes_only:
+            return timing_window(index, window_start)
+        return {**index}
     except (OSError, FFmpegError, RuntimeError, ValueError) as exc:
         raise APIError(500, f"无法读取帧索引: {exc}", code="frame_index_failed") from exc
 

@@ -22,7 +22,7 @@ interface Seg {
 export default function TrimPanel({ video, currentTime, seek, play, pause, setOverlay }: EditorContext) {
   useTranslation()
 
-  const timing = useTiming(video)
+  const timing = useTiming(video, currentTime)
   const duration = video.duration
   const [crf, setCrf] = useState(20)
   const [segments, setSegments] = useState<Seg[]>([{ start: 0, end: duration }])

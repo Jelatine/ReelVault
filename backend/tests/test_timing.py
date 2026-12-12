@@ -1,3 +1,4 @@
+import asyncio
 import os
 from pathlib import Path
 from typing import Any
@@ -56,6 +57,10 @@ def test_timing_cache_invalidates_on_source_change(
     assert (
         client.get(url, params={"keyframes_only": True}).json()["keyframes"] == frames["keyframes"]
     )
+    monkeypatch.setattr(timing, "_recent", None)
+    window = client.get(url, params={"window_start": 0})
+    assert window.json() == {**frames, "offset": 0, "total": 100}
+    assert client.get(url, params={"window_start": -1}).status_code == 422
     assert calls == []
     source = next(settings.library_dir.glob(f"{video['id']}.*"))
     stat = source.stat()
@@ -95,3 +100,65 @@ def test_fast_trim_records_and_uses_actual_keyframe_cuts(
     assert job["params"]["edit"]["segments"] == [{"start": 1, "end": 3}]
     output = result_video(client, job)
     assert 1.9 < output["duration"] < 2.3
+
+
+def test_window_preserves_global_position_and_neighbours() -> None:
+    index = {"frames": [float(i) for i in range(180)], "keyframes": [0.0, 90.0]}
+    window = timing.timing_window(index, 60)
+    assert window == {
+        "frames": index["frames"][58:123],
+        "offset": 58,
+        "total": 180,
+        "keyframes": [0, 90],
+    }
+    assert timing.timing_window(index, 180)["frames"] == [178, 179]
+
+
+def test_concurrent_windows_share_probe(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = make_video(tmp_path / "video.mp4", duration=1)
+    original = timing.run_command
+    calls = 0
+
+    async def spy(args: list[str], **kwargs: Any):
+        nonlocal calls
+        calls += 1
+        return await original(args, **kwargs)
+
+    monkeypatch.setattr(timing, "run_command", spy)
+
+    async def scenario() -> None:
+        first, second = await asyncio.gather(
+            *(timing.timing_index(settings, "shared", source, 0) for _ in range(2))
+        )
+        assert first == second
+        assert calls == 1
+        (settings.derived_dir / "shared" / "timing.json").write_text("{")
+        assert await timing.timing_index(settings, "shared", source, 0) == first
+        assert calls == 2
+
+    asyncio.run(scenario())
+
+
+def test_changed_source_and_canceled_job_do_not_publish(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from reelvault.media.ffmpeg import Canceled, ProcessHandle
+
+    source = make_video(tmp_path / "video.mp4", duration=1)
+    original = timing.run_command
+
+    async def replace(args: list[str], **kwargs: Any):
+        result = await original(args, **kwargs)
+        source.write_bytes(b"replacement")
+        return result
+
+    monkeypatch.setattr(timing, "run_command", replace)
+    with pytest.raises(Canceled):
+        asyncio.run(
+            timing.timing_index(settings, "changed", source, 0, handle=ProcessHandle(canceled=True))
+        )
+    with pytest.raises(RuntimeError, match="视频文件已变化"):
+        asyncio.run(timing.timing_index(settings, "changed", source, 0))
+    assert not list((settings.derived_dir / "changed").iterdir())

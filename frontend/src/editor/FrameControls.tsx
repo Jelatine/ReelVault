@@ -11,7 +11,7 @@ export default function FrameControls({ video, currentTime, seek, pause }: {
 }) {
   useTranslation()
 
-  const timing = useTiming(video)
+  const timing = useTiming(video, currentTime)
   const frames = timing.data?.frames
   const step = (direction: -1 | 1) => {
     if (!frames?.length) return
@@ -37,7 +37,7 @@ export default function FrameControls({ video, currentTime, seek, pause }: {
       <Group gap="xs">
         <Button size="compact-xs" variant="default" disabled={!frames?.length} onClick={() => step(-1)}>{tr("上一帧（,）")}</Button>
         <Button size="compact-xs" variant="default" disabled={!frames?.length} onClick={() => step(1)}>{tr("下一帧（.）")}</Button>
-        <Text size="sm" ff="monospace">{timecode(currentTime)}{frames?.length ? tr(" · 第 {{v0}} / {{v1}} 帧", { v0: frameIndex(frames, currentTime) + 1, v1: frames.length }) : ''}</Text>
+        <Text size="sm" ff="monospace">{timecode(currentTime)}{frames?.length ? tr(" · 第 {{v0}} / {{v1}} 帧", { v0: (timing.data?.offset ?? 0) + frameIndex(frames, currentTime) + 1, v1: timing.data?.total ?? frames.length }) : ''}</Text>
         {timing.isLoading && <Text size="xs" c="dimmed">{tr("正在读取帧索引…")}</Text>}
       </Group>
       {timing.error && <Alert color="orange">{tr("帧索引载入失败：")}{timing.error.message}<Button variant="subtle" size="xs" onClick={() => void timing.refetch()}>{tr("重试")}</Button></Alert>}
