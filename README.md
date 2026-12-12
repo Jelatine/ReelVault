@@ -479,7 +479,7 @@ API 错误保留原有 HTTP 状态与 `detail`，另外返回稳定的 `code` �
 
 ## 发布
 
-本分支已移除 GitHub Actions 工作流。推送标签不会自动发布版本、上传镜像或清理测试镜像。可在本地执行 `make package` 生成 Ubuntu 安装包和校验文件，执行 `make docker` 构建本地镜像。
+PR 和推送到 main 或 refactor 分支时，按变更路径运行只读检查。后端覆盖 Python、FFmpeg 和 Rust 扩展，前端覆盖类型、翻译、单测与构建。推送标签不会自动发布版本、上传镜像或清理测试镜像。可在本地执行 `make package` 生成 Ubuntu 安装包和校验文件，执行 `make docker` 构建本地镜像。
 
 ## 可选 Rust 帧索引解析器
 

@@ -25,7 +25,9 @@ test('damaged files offer a lossless repair and a new check', async () => {
   expect(screen.getByText('完整解码发现 6 处错误，文件可能已损坏')).toBeDefined()
   fireEvent.click(screen.getByRole('button', { name: '尝试修复（无损重新封装）' }))
   await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/videos/v/edit', { edit: { op: 'repair' }, output: { mode: 'new', title: '' } }))
-  fireEvent.click(screen.getByRole('button', { name: '重新检查' }))
+  const check = screen.getByRole<HTMLButtonElement>('button', { name: '重新检查' })
+  await waitFor(() => expect(check.disabled).toBe(false))
+  fireEvent.click(check)
   await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/videos/v/integrity'))
 })
 
