@@ -12,9 +12,11 @@ from collections.abc import AsyncIterator, Generator
 from pathlib import Path
 from typing import Any
 
+import anyio
 from fastapi import Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
+from starlette.types import Message, Receive, Scope, Send
 
 from .config import Settings
 from .errors import APIError
@@ -23,6 +25,39 @@ from .object_types import ObjectRef
 
 CHUNK = 1024 * 1024
 RANGE = re.compile(r"bytes=(\d*)-(\d*)")
+
+
+class _PlaybackDisconnected(Exception):
+    pass
+
+
+class PlaybackFileResponse(FileResponse):
+    """Keep Starlette's range handling but stop reading abandoned seeks."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        disconnected = False
+
+        async def watch_disconnect() -> None:
+            nonlocal disconnected
+            while (await receive())["type"] != "http.disconnect":
+                pass
+            disconnected = True
+
+        async def send_chunk(message: Message) -> None:
+            # Uvicorn can silently discard sends after disconnect. Unwind at a
+            # chunk boundary so the async file context can still await close().
+            if disconnected:
+                raise _PlaybackDisconnected
+            await send(message)
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(watch_disconnect)
+            try:
+                await super().__call__(scope, receive, send_chunk)
+            except _PlaybackDisconnected:
+                pass
+            finally:
+                tasks.cancel_scope.cancel()
 
 
 def _byte_range(header: str | None, size: int) -> tuple[int, int] | None:
@@ -69,7 +104,9 @@ def original_response(
     if ref is None or cache_valid(local, ref):
         if not local.is_file():
             raise APIError(404, "视频文件丢失", code="video_file_missing")
-        return FileResponse(local, media_type=media_type, filename=filename, headers=headers)
+        return PlaybackFileResponse(
+            local, media_type=media_type, filename=filename, headers=headers
+        )
 
     from .object_store import ObjectStore, ObjectStoreError
 
