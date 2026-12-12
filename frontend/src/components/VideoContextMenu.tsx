@@ -1,4 +1,3 @@
-import LocalPlay from '../components/LocalPlay'
 import { useTranslation } from 'react-i18next'
 import { tr } from '../lib/i18n'
 import { Menu } from '@mantine/core'
@@ -41,7 +40,6 @@ export default function VideoContextMenu({ video, position, close }: { video: Vi
     <Menu.Item onClick={() => edit('tags', tr("视频标签"))}>{tr("添加标签")}</Menu.Item>
     <Menu.Item onClick={() => edit('rating', tr("视频评分"))}>{tr("评分")}</Menu.Item>
     <Menu.Item component="a" href={video.download_url}>{tr("下载原文件")}</Menu.Item>
-    <LocalPlay video={video} menu />
     <Menu.Divider />
     <Menu.Item color="red" onClick={remove}>{tr("删除")}</Menu.Item>
   </ContextMenu>

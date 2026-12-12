@@ -60,6 +60,35 @@ body,
   inset: 0;
 }
 
+.list-thumb {
+  flex: 0 0 64px;
+  height: 36px;
+  border-radius: 4px;
+}
+
+.list-thumb img {
+  object-fit: cover;
+}
+
+.thumb .local-play {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.list-thumb .local-play {
+  inset: 0;
+  margin: auto;
+}
+
+.thumb:hover .local-play,
+.thumb:focus-within .local-play {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .thumb-duration {
   position: absolute;
   right: 6px;
