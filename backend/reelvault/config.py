@@ -149,6 +149,7 @@ class Settings(BaseSettings):
 
     host: str = "0.0.0.0"
     port: int = 34123
+    local_media: bool = True
 
     # Initial admin account. When unset, the first visitor is asked to create one.
     admin_user: str | None = None

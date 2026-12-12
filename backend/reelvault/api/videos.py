@@ -848,6 +848,45 @@ def _cache_headers() -> dict[str, str]:
     return {"Cache-Control": "private, max-age=86400"}
 
 
+def _local_source(
+    video_id: str,
+    request: Request,
+    codec: Literal["hevc"] | None = None,
+    db: Session = Depends(get_db, scope="function"),
+    settings: Settings = Depends(get_settings),
+) -> tuple[Path, str, str] | None:
+    origin = request.headers.get("origin")
+    if (
+        not settings.local_media
+        or not request.client
+        or request.client.host not in {"127.0.0.1", "::1"}
+        or request.url.hostname not in {"localhost", "127.0.0.1", "::1"}
+        or origin != f"http://{request.url.netloc}"
+        or "forwarded" in request.headers
+        or "x-forwarded-for" in request.headers
+    ):
+        return None
+    video = get_video(db, video_id, allow_deleted=True)
+    path = stream_path(settings, video, hevc=codec == "hevc")
+    # Archived objects keep their verified cache / S3 proxy selection.
+    if video.file_path in settings.s3_objects or not path.is_file():
+        return None
+    mime = mimetypes.guess_type(path.name)[0] or "video/mp4"
+    db.close()
+    return path, mime, origin
+
+
+@router.post("/videos/{video_id}/local-stream")
+async def local_stream(
+    request: Request,
+    response: Response,
+    source: tuple[Path, str, str] | None = Depends(_local_source),
+) -> dict[str, str | None]:
+    response.headers["Cache-Control"] = "no-store"
+    url = await request.app.state.media_server.issue(*source) if source else None
+    return {"url": url}
+
+
 @router.get("/videos/{video_id}/stream")
 def stream(
     video_id: str,

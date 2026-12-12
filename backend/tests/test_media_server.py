@@ -68,3 +68,27 @@ def test_new_seek_interrupts_oldest_blocked_response(tmp_path):
             await server.stop()
 
     asyncio.run(run())
+
+
+def test_local_stream_authorization_and_fallback(settings, samples):
+    from fastapi.testclient import TestClient
+
+    from reelvault.main import create_app
+
+    from .conftest import HEADERS, login, upload_ready
+
+    app = create_app(settings)
+    with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 1234), headers=HEADERS) as client:
+        endpoint = "/api/videos/test/local-stream"
+        assert client.post(endpoint, headers={"Origin": ORIGIN}).status_code == 401
+        login(client)
+        video = upload_ready(client, samples["a"])
+        endpoint = f"/api/videos/{video['id']}/local-stream"
+        for headers in [{}, {"Origin": ORIGIN, "Forwarded": "x"}, {"Origin": "http://other"}]:
+            assert client.post(endpoint, headers=headers).json() == {"url": None}
+        headers = {"Origin": ORIGIN}
+        url = client.post(endpoint, headers=headers).json()["url"]
+        assert httpx.get(url, headers=headers, trust_env=False).content == samples["a"].read_bytes()
+        settings.local_media = False
+        assert client.post(endpoint, headers=headers).json() == {"url": None}
+        assert client.get(video["stream_url"]).status_code == 200
