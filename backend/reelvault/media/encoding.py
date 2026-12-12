@@ -21,6 +21,7 @@ from .ffmpeg import (
     ffmpeg_args,
     run_command,
 )
+from .probe import MediaInfo
 
 # Label, then the hardware counterparts of SOFTWARE in order; VideoToolbox has no AV1.
 FAMILIES: dict[str, tuple[str, str, str, str | None]] = {
@@ -67,8 +68,34 @@ def family_encoders(family: str) -> list[str]:
 DECODERS = {"videotoolbox": "videotoolbox", "nvenc": "cuda", "vaapi": "vaapi"}
 
 
+# Hardware frame pixel format and matching device-side scaler.
+DEVICE_FILTERS = {
+    "videotoolbox": ("videotoolbox_vld", "scale_vt"),
+    "nvenc": ("cuda", "scale_cuda"),
+    "vaapi": ("vaapi", "scale_vaapi"),
+}
+
+
+def _device_compatible(args: list[str], info: MediaInfo | None, allow_scale: bool) -> bool:
+    # The device path bypasses format=yuv420p. Only do this when the decoded
+    # picture already has the requested bit depth, chroma and orientation.
+    return bool(
+        info
+        and info.video_codec in {"h264", "hevc"}
+        and info.pix_fmt == "yuv420p"
+        and info.color_range != "pc"
+        and not (info.rotation or info.is_hdr or info.interlaced or info.dolby_vision_profile)
+        and args.count("-i") == args.count("-c:v") == args.count("-vf") == 1
+        and "-filter_complex" not in args
+        and "-filter:v" not in args
+        and software_encoder(args) in {"libx264", "libx265"}
+        and (allow_scale or args[args.index("-vf") + 1] == "format=yuv420p")
+        and re.fullmatch(r"(?:scale=[0-9]+:[0-9]+,)?format=yuv420p", args[args.index("-vf") + 1])
+    )
+
+
 def hardware_command(
-    args: list[str], family: str, device: str, *, decode: bool = False
+    args: list[str], family: str, device: str, *, decode: bool = False, device_frames: bool = False
 ) -> list[str]:
     """Swap software encoders for ``family``; supports multiple outputs per command.
 
@@ -130,6 +157,19 @@ def hardware_command(
         else:
             result.append(args[i])
             i += 1
+    if device_frames:
+        pixel_format, scaler = DEVICE_FILTERS[family]
+        pos = result.index("-i")
+        result[pos:pos] = ["-hwaccel_output_format", pixel_format]
+        pos = result.index("-vf")
+        chain = result[pos + 1]
+        if chain.startswith("scale="):
+            result[pos + 1] = scaler + "=" + chain.split("=", 1)[1].split(",")[0]
+        else:
+            del result[pos : pos + 2]
+        if "-pix_fmt" in result:
+            result[result.index("-pix_fmt") + 1] = pixel_format
+        return result
     if family == "vaapi":
         result = ["-vaapi_device", device, *result]
         upload = f"format={'p010' if ten_bit else 'nv12'},hwupload"
@@ -200,6 +240,7 @@ class EncoderRuntime:
     unavailable: set[str] = field(default_factory=set)
     probing: bool = False
     max_hardware_jobs: int = 2
+    hardware_scale: bool = False
     _hardware_slots: asyncio.Semaphore = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -302,6 +343,7 @@ class EncoderRuntime:
         on_progress: ProgressCallback | None = None,
         cwd: Path | None = None,
         target_bytes: int | None = None,
+        compression_source: MediaInfo | None = None,
     ) -> dict[str, Any]:
         """``target_bytes`` lets a two-pass target-size plan use one hardware VBR pass."""
         software = next((enc for args in commands if (enc := software_encoder(args))), None)
@@ -367,15 +409,23 @@ class EncoderRuntime:
                 if on_progress:
                     on_progress(completed / total)
 
-        attempts = [
-            (family, chosen, decode)
-            for family in families
-            if software and (chosen := family_encoder(family, software))
-            for decode in ((True, False) if family in DECODERS else (False,))
-        ]
+        can_keep_frames = len(hardware_plan) == 1 and _device_compatible(
+            hardware_plan[0], compression_source, self.hardware_scale
+        )
+        attempts = []
+        for family in families:
+            if not software or not (chosen := family_encoder(family, software)):
+                continue
+            if can_keep_frames and family in DEVICE_FILTERS:
+                attempts.append((family, chosen, True, True))
+            if family in DECODERS:
+                attempts.append((family, chosen, True, False))
+            attempts.append((family, chosen, False, False))
 
-        def adapt(args: list[str], family: str, decode: bool) -> list[str]:
-            changed = hardware_command(args, family, self.device, decode=decode)
+        def adapt(args: list[str], family: str, decode: bool, device_frames: bool) -> list[str]:
+            changed = hardware_command(
+                args, family, self.device, decode=decode, device_frames=device_frames
+            )
             if sized and family == "nvenc":
                 # Two-pass rate control inside a single NVENC encode.
                 changed[-1:-1] = ["-multipass", "fullres"]
@@ -387,11 +437,11 @@ class EncoderRuntime:
                 out = cwd / out
             return out.stat().st_size
 
-        for family, chosen, decode in attempts:
+        for family, chosen, decode, device_frames in attempts:
             try:
                 async with self.hardware_slot(handle):
                     planned = hardware_plan
-                    await execute([adapt(args, family, decode) for args in planned])
+                    await execute([adapt(args, family, decode, device_frames) for args in planned])
                     passes = 1
                     if sized and target_bytes:
                         size = output_size(planned[-1])
@@ -404,7 +454,9 @@ class EncoderRuntime:
                                     "按比例降低码率重新编码",
                                     "info",
                                 )
-                            await execute([adapt(args, family, decode) for args in planned])
+                            await execute(
+                                [adapt(args, family, decode, device_frames) for args in planned]
+                            )
                             passes = 2
                             size = output_size(planned[-1])
                         if size > target_bytes * TARGET_TOLERANCE:
@@ -415,6 +467,7 @@ class EncoderRuntime:
                     "requested": requested,
                     "encoder": chosen,
                     "decoder": DECODERS[family] if decode else None,
+                    **({"device_frames": True} if device_frames else {}),
                     "fallback": None,
                     **({"hardware_passes": passes} if sized else {}),
                 }

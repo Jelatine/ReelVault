@@ -182,6 +182,7 @@ class JobManager:
             settings.ffmpeg,
             device=settings.vaapi_device,
             max_hardware_jobs=settings.ffmpeg_hardware_workers,
+            hardware_scale=settings.ffmpeg_hardware_scale,
         )
         # Optional FFmpeg filters/encoders, detected at startup; None skips the checks.
         self.capabilities: Capabilities | None = None

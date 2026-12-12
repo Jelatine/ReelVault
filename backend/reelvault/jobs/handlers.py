@@ -523,6 +523,7 @@ async def edit(ctx: JobContext, job: Job) -> None:
             handle=ctx.handle,
             cwd=plan.cwd,
             target_bytes=plan.target_bytes,
+            compression_source=sources[0][1] if isinstance(params, ops.CompressParams) else None,
         )
         with ctx.db() as db:
             stored = db.get(Job, job.id)

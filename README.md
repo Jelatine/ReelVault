@@ -119,6 +119,10 @@ Windows 双击该文件 → 安装证书 → 本地计算机 → 「受信任的
 
 编码任务会占满 CPU。任务子进程默认以较低优先级运行（`REELVAULT_JOB_NICE=10`），CPU 繁忙时播放和页面请求优先，空闲算力仍全部用于编码。每个 FFmpeg 本身会使用全部核心，4 核以下或内存较少的机器建议在网页「设置 → 任务并发」中设为 1（或在 `.env` 中设置 `REELVAULT_WORKERS=1`）。
 
+原分辨率压缩时，VideoToolbox、NVENC 和 VAAPI 会优先尝试让解码后的帧直接进入硬件编码器。适用于单输入、无旋转、逐行、非全范围的 H.264 / HEVC 8-bit yuv420p SDR 素材，输出 H.264 或 HEVC，且无需额外视频滤镜。任务参数中的 `encoding.device_frames=true` 表示该路径执行成功。
+
+设置 `REELVAULT_FFMPEG_HARDWARE_SCALE=true` 并重启后，单纯缩放也会尝试走硬件路径。不同缩放算法会影响输出画质和大小，建议用常用素材对比后再启用。设备或滤镜不可用时，自动重试原有硬件链路，再按原有策略回退。QSV、HDR、10-bit、限帧滤镜及复杂编辑沿用原处理流程。
+
 需要进一步限制负载时，可设置 `REELVAULT_FFMPEG_THREADS=2`，向每个输入解码器、输出视频编码器和滤镜线程池传入线程预算（H.265 软件编码同时限制 x265 的线程池）；这是各线程池的限制，不是整个进程的 CPU 硬上限。`REELVAULT_FFMPEG_HARDWARE_WORKERS=1` 可限制同时执行的硬件编码任务，其余任务等待资源，等待期间仍可取消。上述环境变量修改后重启生效。
 
 编辑结果在保存或替换原视频前，会检查轨道、有效尺寸、时长及首尾各最多两秒的解码；校验失败时保留原视频。此检查不等同于全片完整解码。动图 WebP 因部分 FFmpeg 构建无法解码动画，改为检查 RIFF、帧数据边界和动画时长。编码默认连续 600 秒无进展时停止并报告错误，暂停时间不计入；可用 `REELVAULT_FFMPEG_STALL_TIMEOUT` 调整，`0` 关闭。仅在结束时输出单帧的雪碧图、调色板等步骤不使用无进展判断，避免长视频正常解码被误判；仍可手动取消。媒体探测和输出解码采样各有 60 秒超时。
@@ -273,6 +277,7 @@ Ubuntu 22.04/24.04 的安装与升级已在 [GitHub 托管虚拟机验证](https
 | `REELVAULT_INTEGRITY_CHECK` | `true` | 入库后以最低优先级完整解码一次（`-v error -f null -`）并记录解码错误；`false` 关闭，仍可在详情页手动检查 |
 | `REELVAULT_DEINTERLACE_MODE` | `frame` | 隔行源重编码时的去隔行方式：`frame` 每帧输出一帧（保持帧率）；`field` 每场输出一帧（`bwdif=send_field`，帧率翻倍，动作更流畅，文件更大），合并、转场、片段效果、HLS 与最高帧率限制随之使用翻倍后的帧率 |
 | `REELVAULT_FFMPEG_THREADS` | `0` | FFmpeg 编解码与滤镜线程预算，0–256；`0` 由 FFmpeg 自动选择，不是进程 CPU 硬上限 |
+| `REELVAULT_FFMPEG_HARDWARE_SCALE` | `false` | 普通压缩允许硬件缩放，降低 CPU 占用，可能改变画质与文件大小 |
 | `REELVAULT_FFMPEG_HARDWARE_WORKERS` | `2` | 硬件编码并发上限，1–32，同时受总任务并发限制 |
 | `REELVAULT_FFMPEG_STALL_TIMEOUT` | `600` | FFmpeg 连续无进展超时秒数，0–86400；暂停不计时，单帧扫描步骤除外，`0` 关闭 |
 | `REELVAULT_TRASH_RETENTION_DAYS` | `30` | 回收站自动彻底删除的保留天数；`0` 禁用，修改后重启生效 |

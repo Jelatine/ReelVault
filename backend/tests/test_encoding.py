@@ -501,3 +501,96 @@ def test_hardware_target_size_falls_back_to_software_two_pass(
         tmp_path,
     )
     assert asyncio.run(runtime.run(plan.commands, "nvenc"))["encoder"] == "libx264"
+
+
+@pytest.mark.parametrize(
+    ("family", "pixel", "scale"),
+    [
+        ("videotoolbox", "videotoolbox_vld", "scale_vt"),
+        ("nvenc", "cuda", "scale_cuda"),
+        ("vaapi", "vaapi", "scale_vaapi"),
+    ],
+)
+def test_device_frames_and_scaler_fallback(monkeypatch, tmp_path, family, pixel, scale):
+    if not encoding.supported(family):
+        pytest.skip("unsupported platform")
+    info = ops.MediaInfo(width=1280, height=720, video_codec="h264", pix_fmt="yuv420p")
+    runtime = EncoderRuntime("ffmpeg", {f"h264_{family}"})
+    calls = []
+
+    async def run(args, **kwargs):
+        calls.append(args)
+        if f"{scale}=640:360" in args:
+            raise FFmpegError("scaler unavailable")
+        return RunResult(b"", "")
+
+    monkeypatch.setattr(encoding, "run_command", run)
+
+    def encode(resolution):
+        plan = ops.plan_compress(
+            ops.CompressParams(resolution=resolution),
+            (tmp_path / "a.mp4", info),
+            tmp_path / "out.mp4",
+            tmp_path,
+        )
+        return asyncio.run(runtime.run(plan.commands, family, compression_source=info))
+
+    assert encode(None)["device_frames"]
+    args = calls.pop()
+    assert args[args.index("-hwaccel_output_format") + 1] == pixel
+    assert "-vf" not in args
+    assert not encode(360).get("device_frames")
+    assert "-hwaccel_output_format" not in calls.pop()
+    runtime.hardware_scale = True
+    result = encode(360)
+    assert len(calls) == 2 and not result.get("device_frames")
+    assert result["encoder"] == f"h264_{family}" and result["fallback"] is None
+    assert calls[0][calls[0].index("-vf") + 1] == f"{scale}=640:360"
+    assert "-hwaccel" in calls[1] and "-hwaccel_output_format" not in calls[1]
+    assert calls[1][calls[1].index("-vf") + 1].startswith("scale=640:360,format=yuv420p")
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"rotation": 90},
+        {"field_order": "tt"},
+        {"color_transfer": "smpte2084"},
+        {"pix_fmt": "yuv420p10le"},
+        {"color_range": "pc"},
+        {"video_codec": "vp9"},
+    ],
+)
+def test_device_frames_guard(fields):
+    info = ops.MediaInfo(**({"video_codec": "hevc", "pix_fmt": "yuv420p"} | fields))
+    args = ["-i", "in", "-vf", "format=yuv420p", "-c:v", "libx264", "out"]
+    assert not encoding._device_compatible(args, info, True)
+    args[3] = "fps=24,format=yuv420p"
+    assert not encoding._device_compatible(
+        args, ops.MediaInfo(video_codec="h264", pix_fmt="yuv420p"), True
+    )
+
+
+@pytest.mark.skipif(
+    os.environ.get("REELVAULT_TEST_HARDWARE") != "videotoolbox",
+    reason="requires Apple VideoToolbox and scale_vt",
+)
+def test_real_videotoolbox_device_scaling(tmp_path: Path) -> None:
+    from .conftest import make_video
+
+    src = make_video(tmp_path / "source.mp4", size="960x540", duration=2)
+    out = tmp_path / "scaled.mp4"
+
+    async def check() -> None:
+        info = await probe("ffprobe", str(src))
+        plan = ops.plan_compress(ops.CompressParams(resolution=360), (src, info), out, tmp_path)
+        runtime = EncoderRuntime("ffmpeg", {"h264_videotoolbox"}, hardware_scale=True)
+        result = await runtime.run(
+            plan.commands, "videotoolbox", duration=plan.duration, compression_source=info
+        )
+        assert result.get("device_frames") and result["fallback"] is None
+        produced = await probe("ffprobe", str(out))
+        assert (produced.width, produced.height, produced.pix_fmt) == (640, 360, "yuv420p")
+        assert produced.audio_codec == "aac" and produced.duration == pytest.approx(2, abs=0.1)
+
+    asyncio.run(check())
