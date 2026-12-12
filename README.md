@@ -481,6 +481,10 @@ API 错误保留原有 HTTP 状态与 `detail`，另外返回稳定的 `code` �
 
 PR 和推送到 main 或 refactor 分支时，按变更路径运行只读检查。后端覆盖 Python、FFmpeg 和 Rust 扩展，前端覆盖类型、翻译、单测与构建。推送标签不会自动发布版本、上传镜像或清理测试镜像。可在本地执行 `make package` 生成 Ubuntu 安装包和校验文件，执行 `make docker` 构建本地镜像。
 
+工作流进入默认分支后，使用 Actions 的 **Manual release**。选择 main，保留 `publish=false` 可演练打包、应用和视觉服务双架构镜像、集成与回滚检查，临时产物保留 3 天。正式发布时选择已合入 main 的版本标签并勾选 `publish`。标签须对应后端两处版本号，例如 `v0.3.2` 或 `v0.3.2-rc.1`。
+
+仅发布作业拥有仓库和镜像写权限。它在 `release` 环境中复核校验和，推送经过验证的 OCI 镜像并创建含安装包及 SHA256 文件的 Release。稳定版再更新次版本和 latest 标签，预发布版只推送完整版本号。回滚时可将容器固定到上一稳定版本号，安装包部署的升级失败回滚由临时 Ubuntu 虚拟机测试。
+
 ## 集成测试与性能复测
 
 在 Actions 的 **Integration and compatibility** 中可手动运行完整兼容性测试。工作流进入默认分支后，每周一 03:17 UTC 执行一次。覆盖浏览器编辑与播放、Windows 启动、Ubuntu 安装升级回滚、Docker、S3、Whisper 和视觉服务。测试镜像只在临时运行器本地加载。
