@@ -1,3 +1,5 @@
+const repeatWindow = 300
+
 // Preserve Vidstack's request and drag lifecycle. Only defer repeated cold seeks.
 export function installSliderSeek(root: HTMLElement) {
   let timer: number | undefined
@@ -27,7 +29,7 @@ export function installSliderSeek(root: HTMLElement) {
     const target = event.target
     if (!(target instanceof Element) || !target.closest('[data-media-time-slider]')) return
     const now = performance.now()
-    const immediate = now - last >= 110
+    const immediate = now - last >= repeatWindow
     last = now
     const released = dragged
     dragged = false
@@ -47,7 +49,7 @@ export function installSliderSeek(root: HTMLElement) {
       } finally {
         replay = undefined
       }
-    }, 110)
+    }, repeatWindow)
   }
   root.addEventListener('media-seek-request', onSeek, true)
   return () => {

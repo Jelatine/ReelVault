@@ -170,3 +170,14 @@ def test_locations_report_s3_without_secrets(s3_app, settings):
         assert secret not in response.text
     # Changing the endpoint unbinds the namespace rather than reusing it elsewhere.
     assert entry["available"] is False and entry["error"]
+
+
+def test_uncached_open_range_limits_playback_only(s3_app, monkeypatch):
+    client, _, video_id = s3_app
+    monkeypatch.setattr("reelvault.original_response.PLAYBACK_WINDOW", 100)
+    base = f"/api/videos/{video_id}"
+    headers = {"Range": "bytes=10-"}
+    part = client.get(base + "/stream", headers=headers)
+    assert part.status_code == 206 and part.content == DATA[10:110]
+    assert part.headers["content-range"] == f"bytes 10-109/{len(DATA)}"
+    assert client.get(base + "/download", headers=headers).content == DATA[10:]

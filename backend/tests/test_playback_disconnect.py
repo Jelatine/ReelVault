@@ -57,3 +57,27 @@ def test_disconnect_interrupts_blocked_range_send(tmp_path: Path) -> None:
         assert blocked.is_set()
 
     asyncio.run(run())
+
+
+def test_open_playback_ranges_are_bounded_but_downloads_are_complete(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr("reelvault.original_response.PLAYBACK_WINDOW", 4)
+    path = tmp_path / "test.mp4"
+    path.write_bytes(b"0123456789")
+    app = FastAPI()
+
+    @app.get("/stream")
+    def stream(download: bool = False):
+        return PlaybackFileResponse(path, filename=path.name if download else None)
+
+    with TestClient(app) as client:
+        headers = {"Range": "bytes=3-"}
+        part = client.get("/stream", headers=headers)
+        assert part.status_code == 206 and part.content == b"3456"
+        assert part.headers["content-range"] == "bytes 3-6/10"
+        assert client.get("/stream", headers={"Range": "bytes=7-"}).content == b"789"
+        assert client.get("/stream", headers={"Range": "bytes=3-9"}).content == b"3456789"
+        assert client.get("/stream?download=true", headers=headers).content == b"3456789"
+        assert client.get("/stream", headers={**headers, "If-Range": '"old"'}).status_code == 200

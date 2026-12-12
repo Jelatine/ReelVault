@@ -1335,6 +1335,8 @@ test('连续点击进度条立即响应首次并合并后续未缓冲跳转', as
   const box = (await slider.boundingBox())!
   for (const fraction of [0.2, 0.8, 0.4, 0.9, 0.1, 0.7]) {
     await page.mouse.click(box.x + fraction * box.width, box.y + box.height / 2)
+    // Human clicks can be spaced well beyond the old 110 ms cutoff.
+    await page.waitForTimeout(160)
   }
   await expect.poll(() => media.evaluate((v: HTMLVideoElement) => Math.round(v.currentTime))).toBe(14)
   await expect(media).toHaveAttribute('data-seeks', '2')

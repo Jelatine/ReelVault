@@ -21,7 +21,7 @@ test('first click is immediate, only the final repeat survives, disposal cancels
   seek(2)
   seek(3)
   expect(received).toEqual([1])
-  vi.advanceTimersByTime(110)
+  vi.advanceTimersByTime(300)
   expect(received).toEqual([1, 3])
   seek(4)
   seek(5)

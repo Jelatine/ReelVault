@@ -17,6 +17,7 @@ import anyio
 from fastapi import Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import Message, Receive, Scope, Send
 
 from .config import Settings
@@ -26,7 +27,17 @@ from .object_types import ObjectRef
 from .playback_metrics import cancel
 
 CHUNK = 1024 * 1024
+PLAYBACK_WINDOW = 8 * CHUNK  # Match the local Rust server.
 RANGE = re.compile(r"bytes=(\d*)-(\d*)")
+
+
+def _playback_range(header: str | None) -> str | None:
+    # Limit abandoned reads for browser seeks. Explicit spans and suffixes
+    # must remain intact, including probes for metadata at the end of a file.
+    if header and (match := re.fullmatch(r"bytes=([0-9]{1,20})-", header.strip())):
+        start = int(match[1])
+        return f"bytes={start}-{start + PLAYBACK_WINDOW - 1}"
+    return header
 
 
 class _PlaybackDisconnected(Exception):
@@ -37,6 +48,13 @@ class PlaybackFileResponse(FileResponse):
     """Keep Starlette's range handling but stop reading abandoned seeks."""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if self.filename is None:
+            original = Headers(scope=scope).get("range")
+            bounded = _playback_range(original)
+            if bounded and bounded != original:
+                scope = dict(scope)
+                MutableHeaders(scope=scope)["range"] = bounded
+
         disconnected: float | None = None
         sending: anyio.CancelScope | None = None
 
@@ -126,7 +144,8 @@ def original_response(
 
     from .object_store import ObjectStore, ObjectStoreError
 
-    span = _byte_range(request.headers.get("range"), ref.size)
+    header = request.headers.get("range")
+    span = _byte_range(_playback_range(header) if filename is None else header, ref.size)
     start, end = span or (0, ref.size - 1)
     out: dict[str, str] = {
         "ETag": f'"{ref.sha256}"',
