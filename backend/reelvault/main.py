@@ -26,13 +26,13 @@ from .api import (
     collections,
     dashboard,
     duplicates,
-    external_play,
     folders,
     history,
     hls,
     images,
     jobs,
     links,
+    local_play,
     locations,
     luts,
     media_probe,
@@ -393,12 +393,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sprites.router,
         tags.router,
         videos.router,
+        local_play.router,
         folders.router,
         jobs.router,
         system.router,
         locations.router,
-        external_play.auth_router,
-        external_play.public_router,
     ):
         app.include_router(r)
 

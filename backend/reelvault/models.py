@@ -98,20 +98,6 @@ class AuthSession(Base):
     rotated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
-class ExternalPlayToken(Base):
-    """Short-lived credential for opening one ready original in a local player."""
-
-    __tablename__ = "external_play_tokens"
-
-    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
-    video_id: Mapped[str] = mapped_column(
-        String(32), ForeignKey("videos.id", ondelete="CASCADE"), index=True
-    )
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
-    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
-
-
 class AuditEvent(Base):
     __tablename__ = "audit_events"
     __table_args__ = {"sqlite_autoincrement": True}

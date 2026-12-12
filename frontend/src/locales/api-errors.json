@@ -1,4 +1,5 @@
 {
+  "local_play_failed": {"en": "Could not open the local player.", "zh": "无法启动本地播放器"},
   "admin_exists": {
     "en": "An administrator account already exists.",
     "zh": "管理员账号已存在"
@@ -138,10 +139,6 @@
   "encoder_unsupported": {
     "en": "The selected hardware encoder is not supported on this platform.",
     "zh": "当前平台不支持该硬件编码器"
-  },
-  "external_play_invalid": {
-    "en": "This playback link is invalid or has expired.",
-    "zh": "播放链接无效或已过期"
   },
   "filter_range_invalid": {
     "en": "The minimum filter value cannot exceed the maximum.",
