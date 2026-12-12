@@ -1,0 +1,63 @@
+{
+  "platform": "macOS-15.7.4-arm64-arm-64bit",
+  "machine": "arm64",
+  "ffmpeg": "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers",
+  "runs": [
+    {
+      "export_s": 0.11240837501827627,
+      "peak_rss_bytes": 97665024,
+      "name": "long-gop",
+      "cold_index_s": 0.10682129196356982,
+      "frames": 60,
+      "expected": 60,
+      "cuts_match": true,
+      "digest": "4d923604642b834e45ba44e2cb2c6087c732ba016de2b5242a92715469bb0ad7",
+      "audio_onset_s": 0.0,
+      "audio_duration_s": 2.4,
+      "sync_ok": true,
+      "cache_rebuilt": true
+    },
+    {
+      "export_s": 0.0947827500058338,
+      "peak_rss_bytes": 97648640,
+      "name": "vfr",
+      "cold_index_s": 0.07036916702054441,
+      "frames": 28,
+      "expected": 28,
+      "cuts_match": true,
+      "digest": "b3fbb738b7ae4819856a57cf359967cb644a2a5b2de55f11f7de40259466722f",
+      "audio_onset_s": 0.0,
+      "audio_duration_s": 2.3786666666666667,
+      "sync_ok": true,
+      "cache_rebuilt": true
+    },
+    {
+      "export_s": 0.1138264168985188,
+      "peak_rss_bytes": 98336768,
+      "name": "delayed",
+      "cold_index_s": 0.10594108293298632,
+      "frames": 60,
+      "expected": 60,
+      "cuts_match": true,
+      "digest": "4d923604642b834e45ba44e2cb2c6087c732ba016de2b5242a92715469bb0ad7",
+      "audio_onset_s": 0.021375,
+      "audio_duration_s": 2.4,
+      "sync_ok": false,
+      "cache_rebuilt": true
+    },
+    {
+      "export_s": 0.3844388339202851,
+      "peak_rss_bytes": 1470218240,
+      "name": "4k",
+      "cold_index_s": 0.5005527500761673,
+      "frames": 12,
+      "expected": 12,
+      "cuts_match": true,
+      "digest": "0f7d7e6d93e99fa31131ebba8d9917c3b45e282d6dc7cf626dbd9912850def7d",
+      "audio_onset_s": 0.0,
+      "audio_duration_s": 2.4,
+      "sync_ok": true,
+      "cache_rebuilt": true
+    }
+  ]
+}

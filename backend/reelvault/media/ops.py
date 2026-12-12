@@ -637,16 +637,22 @@ def plan_trim(p: TrimParams, src: Source, out: Path, tmp: Path | None = None) ->
     chains, labels = [], []
     for i, (s, e) in enumerate(segs):
         index = i if sparse else 0
+        delayed_audio = info.audio_delay > s
         if sparse:
             # Seek to whole seconds and keep the fractional cut in the filter.
             offset = int(s)
             s, e = s - offset, e - offset
+            # Multiple 4K decoder pools otherwise allocate hundreds of full frames.
+            if info.width * info.height >= 3840 * 2160:
+                args += ["-threads:v", "2"]
             args += ["-ss", str(offset), "-t", f"{e:.3f}", "-i", str(path)]
         v, a = f"{index}:{info.video_index}", f"{index}:{info.audio_index}"
         chains.append(f"[{v}]trim=start={s:.3f}:end={e:.3f},setpts=PTS-STARTPTS[v{i}]")
         labels.append(f"[v{i}]")
         if has_audio:
-            chains.append(f"[{a}]atrim=start={s:.3f}:end={e:.3f},asetpts=PTS-STARTPTS[a{i}]")
+            # Preserve leading silence before rebasing a late-starting audio track.
+            align = "aresample=first_pts=0,apad," if delayed_audio else ""
+            chains.append(f"[{a}]{align}atrim=start={s:.3f}:end={e:.3f},asetpts=PTS-STARTPTS[a{i}]")
             labels.append(f"[a{i}]")
     n = len(segs)
     graph = ";".join(chains) + ";" + "".join(labels)

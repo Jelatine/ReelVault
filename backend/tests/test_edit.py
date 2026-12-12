@@ -629,3 +629,46 @@ def test_dense_or_many_cuts_share_decoder(starts: list[int]) -> None:
     params = ops.TrimParams(segments=[ops.Segment(start=s, end=s + 1) for s in starts])
     plan = ops.plan_trim(params, (Path("src.mp4"), MediaInfo(duration=90)), Path("out.mp4"))
     assert plan.commands[0].count("-i") == 1
+
+
+def test_trim_preserves_delayed_audio_and_bounds_4k_inputs(tmp_path: Path) -> None:
+    from array import array
+
+    src = tmp_path / "late.mp4"
+    out = tmp_path / "cut.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=128x96:duration=16",
+            "-itsoffset",
+            "0.4",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=sample_rate=48000:duration=15.6",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            str(src),
+        ],
+        check=True,
+    )
+    info = MediaInfo(duration=16, audio_index=1, audio_codec="aac", audio_delay=0.379)
+    params = ops.TrimParams(segments=[ops.Segment(start=0, end=1), ops.Segment(start=14, end=15)])
+    args = ops.plan_trim(params, (src, info), out).commands[0]
+    subprocess.run(["ffmpeg", "-v", "error", *args], check=True)
+    pcm = array(
+        "h", subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(out), "-f", "s16le", "-"])
+    )
+    assert next(i for i, v in enumerate(pcm) if abs(v) > 500) / 48000 == pytest.approx(
+        0.4, abs=0.03
+    )
+    assert args.count("-threads:v") == 0
+    large = replace(info, width=3840, height=2160)
+    assert ops.plan_trim(params, (src, large), out).commands[0].count("-threads:v") == 2
