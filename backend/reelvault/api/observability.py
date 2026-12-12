@@ -14,6 +14,7 @@ from ..db import get_db
 from ..errors import APIError
 from ..models import AuditEvent
 from ..observability import EVENTS, metrics
+from ..playback_metrics import render
 from .deps import get_settings
 
 router = APIRouter(tags=["observability"])
@@ -75,7 +76,7 @@ def scrape(
     if not hmac.compare_digest(supplied.encode(), expected.encode()):
         raise APIError(401, "指标采集令牌无效", code="metrics_token_invalid")
     return Response(
-        metrics(db, settings),
+        metrics(db, settings) + render(),
         headers={
             "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
             "Cache-Control": "no-store",

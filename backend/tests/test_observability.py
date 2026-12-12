@@ -175,6 +175,7 @@ def test_metrics_auth_histograms_queue_offline_storage_and_job_deletion(client, 
     root.rename(tmp_path / "offline")
     response = client.get("/api/system/metrics", headers={"Authorization": f"Bearer {TOKEN}"})
     parsed = samples_from(response)
+    assert value(parsed, "reelvault_api_seconds_count") > 0
     assert value(parsed, "reelvault_jobs", kind="link_import", status="paused") == 1
     assert value(parsed, "reelvault_jobs_completed_total", kind="edit", status="succeeded") == 1
     assert (

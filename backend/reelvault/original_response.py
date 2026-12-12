@@ -10,6 +10,7 @@ import contextlib
 import re
 from collections.abc import AsyncIterator, Generator
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import anyio
@@ -22,6 +23,7 @@ from .config import Settings
 from .errors import APIError
 from .locations import location_of
 from .object_types import ObjectRef
+from .playback_metrics import cancel
 
 CHUNK = 1024 * 1024
 RANGE = re.compile(r"bytes=(\d*)-(\d*)")
@@ -35,14 +37,14 @@ class PlaybackFileResponse(FileResponse):
     """Keep Starlette's range handling but stop reading abandoned seeks."""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        disconnected = False
+        disconnected: float | None = None
         sending: anyio.CancelScope | None = None
 
         async def watch_disconnect() -> None:
             nonlocal disconnected
             while (await receive())["type"] != "http.disconnect":
                 pass
-            disconnected = True
+            disconnected = perf_counter()
             if sending is not None:
                 sending.cancel()
 
@@ -70,6 +72,8 @@ class PlaybackFileResponse(FileResponse):
                 pass
             finally:
                 tasks.cancel_scope.cancel()
+        if disconnected is not None:
+            cancel.labels("fastapi").observe(perf_counter() - disconnected)
 
 
 def _byte_range(header: str | None, size: int) -> tuple[int, int] | None:

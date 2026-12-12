@@ -73,6 +73,7 @@ from .migrate import upgrade
 from .models import AuditEvent, HlsPackage, RuntimeSetting, Upload, User, Video
 from .observability import audit, prune_audit
 from .playback_cache import HEVC_PATH
+from .playback_metrics import PlaybackMetrics
 from .updates import Updater
 
 log = logging.getLogger("reelvault")
@@ -363,6 +364,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.login_max_failures, settings.login_lock_minutes * 60
     )
     app.add_middleware(CSRFMiddleware)
+    app.add_middleware(PlaybackMetrics)
 
     for r in (
         webdav.router,
