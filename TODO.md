@@ -11,9 +11,12 @@
 - [x] 按源文件签名合并同类交互请求，后台任务独立控制暂停和取消。在线程中解析和写入 JSON，短视频保留最近一个索引。编辑器按 60 秒窗口读取帧时间戳，保留全局帧号和全部关键帧。已覆盖旧缓存、源文件替换、取消和缓存损坏。
 - [x] 低优先级完整性检查后可选预建。65,536 帧以上分块写入可重建的时间戳文件，窗口使用内存映射二分查找。2 小时 60 fps 全关键帧模拟素材的 60 秒窗口从 4,507,312 降到 37,913 字节，快速剪辑单独请求关键帧。未预建时首次仍需全片解码。
 - [x] 单输入 SDR 压缩优先尝试硬件帧直传，硬件缩放按需开启。VideoToolbox 本机验证，NVENC 和 VAAPI 覆盖命令及回退测试。
-- [ ] 在 NVIDIA 和 Linux VAAPI 设备实测直传及缩放，记录 CPU、输出体积、画质和耗时。当前 Apple Silicon 主机及 Docker 无对应设备，旧版验证报告不覆盖新路径。
 - [x] 新增 `benchmarks.device_frames`，可在固定运行器手动选择设备。独立验证 QSV 初始化命令与编码失败的软件回退，生产路径保持不变。VideoToolbox 三轮原始对照数据见 `validation/device-frames-videotoolbox.json`。
 - [x] 编辑运行时推迟目录监控和预览阶段，暂停完整性检查、缩略图和探测。对照测试见 `validation/edit-priority-macos.json`，复测用 `cd backend && uv run python -m benchmarks.edit_load`。
+
+### 暂缓的设备验证
+
+本轮暂缓 NVIDIA、Linux VAAPI 和 Intel QSV 实机测试。当前开发机仅提供 Apple VideoToolbox，旧版硬件报告不覆盖新路径。后续有设备时可用 `benchmarks.device_frames` 对比直传和缩放的 CPU 用时、体积、SSIM 及耗时。
 
 ### 第二阶段 · Rust 试点与迁移决策
 
@@ -26,6 +29,12 @@
 - [x] 第一层按变更路径运行后端 Ruff、mypy、pytest 与真实 FFmpeg 短样本，前端运行 lint、类型、翻译和单测。锁定依赖，PR 只读，取消过期运行。
 - [x] 第二层 `compatibility.yml` 支持手动、每周和发布前调用，覆盖 Chromium、Windows、Ubuntu 安装升级回滚、容器、S3、Whisper 和视觉服务。`performance.yml` 限主分支手动在固定设备上执行并归档原始结果，普通共享运行器只检查正确性。尚未注册固定运行器。
 - [x] 手动发布默认演练。版本标签、SHA256、双架构 OCI 冒烟测试及兼容性工作流全部通过后，才进入具有写权限的发布作业。构建产物三天后过期，测试镜像不推送到 GHCR。
+
+### 本地验证记录
+
+- 后端在 macOS arm64 上启用 VideoToolbox 和 Rust 扩展，813 项通过、13 项跳过。OpenAPI 生成仍提示两个 WebDAV 操作 ID 重复。
+- 前端 157 项单测通过。Chromium 验证手机编辑抽屉和桌面上传、播放、精确剪辑及结果播放。
+- 本地安装包 SHA256 与前端入口校验通过。工作流经 actionlint 检查，完整跨平台集成及正式发布未执行。
 
 ## FFmpeg 轨道与编码保真（2026-10-22）
 
