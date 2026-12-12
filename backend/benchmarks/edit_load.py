@@ -4,6 +4,7 @@ import json
 import platform
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -119,7 +120,13 @@ def compare(root: Path):
                 busy=busy,
             )
             results.append(row)
-            print(active, elapsed, {k: statistics.median(v) for k, v in busy.items()}, flush=True)
+            print(
+                active,
+                elapsed,
+                {k: statistics.median(v) for k, v in busy.items()},
+                file=sys.stderr,
+                flush=True,
+            )
         return results
 
 
