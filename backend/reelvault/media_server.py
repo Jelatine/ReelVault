@@ -65,10 +65,18 @@ class MediaServer:
             if proc.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
                     proc.kill()
-            await proc.wait()
-            if self.reader:
-                await self.reader
-                self.reader = None
+            # A kernel read on a detached drive can outlive kill(). Keep the
+            # control lock bounded so a new session can still fall back.
+            reader, self.reader = self.reader, None
+            try:
+                async with asyncio.timeout(0.5):
+                    await proc.wait()
+                    if reader:
+                        await reader
+            except TimeoutError:
+                if reader:
+                    reader.cancel()
+                log.warning("Local media process did not exit promptly")
 
     async def issue(self, path: Path, mime: str, origin: str) -> str | None:
         try:
@@ -104,6 +112,6 @@ class MediaServer:
                     except (asyncio.CancelledError, OSError, ValueError):
                         await self.stop()
                         raise
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, NotImplementedError) as exc:
             log.warning("Using standard video stream: %s", exc)
             return None

@@ -11,7 +11,7 @@ native:
 	uv pip install --python backend/.venv/bin/python --reinstall --no-index --find-links native/target/wheels reelvault-native==0.1.0
 
 native-test: native
-	cd backend && .venv/bin/python -c 'import reelvault_native' && .venv/bin/pytest -q tests/test_timing.py
+	cd backend && .venv/bin/python -c 'import reelvault_native' && .venv/bin/pytest -q tests/test_timing.py tests/test_media_server.py
 	cd backend && .venv/bin/python -m benchmarks.native_timing
 
 # Backend on :34123 and Vite dev server (proxying /api) on :5173

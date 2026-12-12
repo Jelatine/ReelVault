@@ -92,3 +92,23 @@ def test_local_stream_authorization_and_fallback(settings, samples):
         settings.local_media = False
         assert client.post(endpoint, headers=headers).json() == {"url": None}
         assert client.get(video["stream_url"]).status_code == 200
+
+
+def test_stalled_worker_shutdown_does_not_hold_new_sessions(tmp_path):
+    from unittest.mock import Mock
+
+    async def run():
+        server = MediaServer()
+        worker = Mock(returncode=None, stdin=None, wait=asyncio.Event().wait)
+        server.process = worker
+        await asyncio.wait_for(server.stop(), 2)
+        worker.kill.assert_called_once()
+        assert server.process is None
+        path = tmp_path / "next.mp4"
+        path.write_bytes(b"next")
+        try:
+            assert await server.issue(path, "video/mp4", ORIGIN)
+        finally:
+            await server.stop()
+
+    asyncio.run(run())
