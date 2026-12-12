@@ -497,6 +497,24 @@ PR 和推送到 main 或 refactor 分支时，按变更路径运行只读检查�
 
 **Fixed-machine media benchmarks** 仅从 main 手动运行。固定 Linux 或 macOS 运行器使用 `reelvault-benchmark` 标签，需要 Rust、FFmpeg 和 Python 3.12，原始 JSON 保存 60 天。尚未配置该运行器时，可在开发机执行 `make native-test`，再从 backend 目录依次执行 `.venv/bin/python -m benchmarks.edit_load`、`.venv/bin/python -m benchmarks.trim_cases` 和 `.venv/bin/python -m benchmarks.library_api`。使用独立临时视频库，比较同一台机器、相同 FFmpeg 版本下的结果。
 
+## 同机播放与跳转测试
+
+播放器会立即响应首次点击和已缓冲区跳转。对连续点击的未缓冲位置，播放器在最后一次点击后等待 110 毫秒再提交目标。拖动期间只更新预览，松开时立即跳转。
+
+安装下方的 Rust 扩展并重启后，通过 HTTP 在 localhost、127.0.0.1 或 [::1] 访问时，视频详情页可使用独立的本机媒体进程。首次申请播放时启动，日志会显示 `Local media server ready` 和随机端口。设置 `REELVAULT_LOCAL_MEDIA=false` 并重启可关闭。远程访问、缺少扩展、对象存储和本机媒体加载失败时沿用 FastAPI 视频流，HLS 保持原有路径。
+
+后端验证登录和来源后签发只对应单个已打开文件的播放地址。地址在闲置 10 分钟后失效，持有地址的本机程序在有效期内可能读取该文件，请勿分享或记录地址。每个地址保留最多两个并行传输，新的读取会中断更早的传输。开放式 Range 每次最多返回 8 MiB。Linux 和 macOS 优先使用 sendfile，其他支持的平台使用分块读写。
+
+启用指标采集后，可通过现有的 `/api/system/metrics` 查看活跃传输数 `reelvault_stream_active`、发现断连或淘汰旧请求后的清理时间 `reelvault_stream_cleanup_seconds` 和非流式 API 请求耗时 `reelvault_api_seconds`。清理计时从服务发现断连开始，客户端实际等待时间可用以下测试测量。
+
+完成 `make native`、安装前端依赖及 Playwright Chromium 后，从 backend 目录执行以下命令。使用本机可播放的 MP4 文件，测试只读原文件并创建独立临时库。
+
+```bash
+.venv/bin/python -m benchmarks.playback --browser /path/to/10GB.mp4 /path/to/50GB.mp4
+```
+
+每个文件运行 100 次随机 Range 取消和 100 次 Chromium 跳转，全程并发访问已登录的文件夹 API。结果中的 `range_first_body` 为收到首块正文的时间，`abort_to_idle` 为客户端取消到活跃传输归零的时间，`chromium_seeked` 记录设置播放时间到浏览器触发 seeked 事件的时间。[本机测试记录](validation/local-playback-macos.json) 使用 H.264 测试画面和稀疏存储的静音 PCM 音轨。实际磁盘读取量受稀疏文件和系统缓存影响，机械盘、外接盘和分片封装需要单独复测。
+
 ## 可选 Rust 帧索引解析器
 
 在 Linux 或 macOS 上安装 Rust、uv 和后端开发依赖（`cd backend && uv sync --frozen`），再从仓库根目录执行 `make native-test`。该命令用 maturin 构建 PyO3 扩展，安装到后端虚拟环境，运行时间戳一致性测试并比较两个独立进程的解析耗时和峰值内存。已有环境只需 `make native` 并重启服务。扩展使用 CPython 3.11+ 的稳定 ABI，每个系统和架构需要对应的 wheel。
