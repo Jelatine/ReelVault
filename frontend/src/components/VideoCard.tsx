@@ -2,10 +2,11 @@ import { useTranslation } from 'react-i18next'
 import { tr } from '../lib/i18n'
 import { Badge, Card, Checkbox, Group, Highlight, Loader, Text } from '@mantine/core'
 import { IconAlertTriangle, IconMovie } from '@tabler/icons-react'
-import { useState, type DragEvent, type MouseEvent } from 'react'
+import { useEffect, useState, type DragEvent, type MouseEvent } from 'react'
 import type { Modifiers } from '../lib/selection'
 import { formatBytes, formatDuration } from '../lib/format'
 import LocalPlay from './LocalPlay'
+import ThumbnailScrub from './ThumbnailScrub'
 import VideoRating from './VideoRating'
 import type { Video } from '../lib/types'
 import { keyboardContext } from '../lib/context-menu'
@@ -36,6 +37,7 @@ export function Thumb({ video, hover }: { video: Video; hover: boolean }) {
       {hover && video.preview_url && (
         <video src={video.preview_url} autoPlay muted loop playsInline />
       )}
+      {hover && video.thumbnails_url && video.duration > 0 && <ThumbnailScrub url={video.thumbnails_url} duration={video.duration} />}
       <LocalPlay video={video} overlay />
       {video.duration > 0 && <span className="thumb-duration">{formatDuration(video.duration)}</span>}
     </div>
@@ -46,9 +48,16 @@ export default function VideoCard({ video, highlight, selected, selectable, onTo
   useTranslation()
 
   const [hover, setHover] = useState(false)
+  const [preview, setPreview] = useState(false)
+  useEffect(() => {
+    if (!hover || (!video.preview_url && !video.thumbnails_url) || selectable || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const timer = window.setTimeout(() => setPreview(true), 380)
+    return () => window.clearTimeout(timer)
+  }, [hover, video.preview_url, video.thumbnails_url, selectable])
   const [focused, setFocused] = useState(false)
   return (
     <Card
+      radius="lg"
       withBorder
       padding={0}
       className="video-card"
@@ -69,26 +78,26 @@ export default function VideoCard({ video, highlight, selected, selectable, onTo
       }}
       draggable={!!onDragStart}
       onDragStart={onDragStart}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      onPointerEnter={(event) => { if (event.pointerType === "mouse") setHover(true) }}
+      onPointerLeave={() => { setHover(false); setPreview(false) }}
       onFocusCapture={() => setFocused(true)}
       onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false) }}
       onClick={(event) => onSelect ? onSelect(event) : (selectable ? onToggle?.(event) : onOpen())}
       style={selected ? { outline: '2px solid var(--mantine-color-violet-6)' } : undefined}
     >
       <Card.Section pos="relative">
-        {(selectable || hover || focused) && onToggle && (
+        {onToggle && (
           <Checkbox
-            className="thumb-select"
+            className={selectable || hover || focused ? 'thumb-select' : 'thumb-select touch-select'}
             checked={!!selected}
             onChange={(event) => onToggle(event.nativeEvent as unknown as Modifiers)}
             onClick={(e) => e.stopPropagation()}
             aria-label={tr("选择 {{v0}}", { v0: video.title })}
           />
         )}
-        <Thumb video={video} hover={hover} />
+        <Thumb video={video} hover={hover && preview && !selectable} />
       </Card.Section>
-      <div style={{ padding: '8px 10px' }}>
+      <div className="card-info" style={{ padding: '8px 10px' }}>
         <Text component="a" href={`/videos/${video.id}`} size="sm" fw={500} truncate title={video.title}
           c="inherit" style={{ textDecoration: 'none' }} onClick={(event) => {
             event.preventDefault(); event.stopPropagation(); onOpen()

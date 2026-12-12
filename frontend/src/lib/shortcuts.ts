@@ -1,5 +1,5 @@
-export function shortcutBlocked(event: KeyboardEvent): boolean {
-  if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return true
+export function shortcutBlocked(event: KeyboardEvent, allowCommand = false): boolean {
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || (!allowCommand && (event.ctrlKey || event.metaKey))) return true
   const target = event.target
   return target instanceof Element && !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="dialog"], [role="menu"]')
 }

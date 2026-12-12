@@ -26,8 +26,7 @@ body,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .video-card, .rotate-preview, .player-wrap video { transition: none; }
-  .video-card:hover { transform: none; }
+  .rotate-preview, .player-wrap video { transition: none; }
 }
 
 .video-card {
@@ -201,4 +200,46 @@ body,
   .mobile-navigation a.active { color: var(--mantine-color-violet-6); font-weight: 600; }
   .mobile-navigation a:focus-visible { outline: 2px solid var(--mantine-color-violet-6); border-radius: 6px; }
   .upload-panel { bottom: calc(76px + env(safe-area-inset-bottom)) !important; }
+}
+
+[data-mantine-color-scheme="light"] .mantine-AppShell-main { background: #f7f8fa; }
+[data-mantine-color-scheme="dark"] .mantine-AppShell-main { background: #101114; }
+[data-mantine-color-scheme="dark"] .video-card { background: #191b20; }
+.video-card { min-width: 0; }
+.card-info > a { display: block; }
+.compact-grid .card-info > .mantine-Group-root:last-child > .mantine-Text-root { display: none; }
+.selection-bar { position: sticky; top: 70px; z-index: 5; }
+.touch-select { display: none; }
+.scrub-strip {
+  position: absolute; inset: auto 0 0; height: 24%; z-index: 1;
+  cursor: crosshair;
+}
+.scrub-frame {
+  pointer-events: none; position: absolute; inset: auto 0 0;
+  aspect-ratio: 16 / 9; background-color: black;
+}
+.scrub-track { position: absolute; inset: auto 0 0; height: 4px; background: #ffffff65; }
+.scrub-track > div { height: 100%; background: #7c5cfc; }
+.scrub-strip .thumb-duration { bottom: 6px; background: #101114; }
+@media (any-pointer: coarse) {
+  .touch-select { display: block; }
+  .thumb-select { padding: 8px; top: 0; left: 0; }
+  .desktop-hint { display: none; }
+}
+@media (max-width: 47.99em) {
+  .desktop-hint { display: none; }
+  .selection-bar {
+    position: fixed; inset: auto 8px calc(65px + env(safe-area-inset-bottom));
+    z-index: 100; max-height: 32vh; overflow-y: auto;
+  }
+  [data-selection-area] { scroll-margin-bottom: 40vh; }
+  .selection-bar ~ [data-selection-area] { padding-bottom: 32vh !important; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .selection-bar { animation: reveal-toolbar 160ms ease-out; }
+  @keyframes reveal-toolbar { from { opacity: 0; transform: translateY(4px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .video-card { transition: none; }
+  .video-card:hover { transform: none; }
 }

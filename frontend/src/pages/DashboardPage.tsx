@@ -33,6 +33,18 @@ export default function DashboardPage() {
     {dashboard.error && <Alert color="red">{tr("首页载入失败：")}{dashboard.error.message}</Alert>}
     {dashboard.isLoading && <Center mih={200}><Loader /></Center>}
     {data && <>
+      {!data.storage.library.count && !data.recent_added.length && !data.continue_watching.length &&
+        <Paper withBorder p="xl" ta="center">{tr('暂无视频，点击上传开始整理')}</Paper>}
+      {([
+        ['continue_watching', tr('继续观看')], ['recent_added', tr('最近添加')], ['favorites', tr('收藏')], ['recent_edited', tr('最近编辑')],
+      ] as const).filter(([key]) => data[key].length > 0).map(([key, title]) => <Stack key={key} component="section" aria-label={title} gap="sm">
+        <Group justify="space-between"><Title order={3}>{title}</Title>{key === 'favorites' && <Button component={Link} to="/library?favorite=true" variant="subtle" size="xs">{tr("查看全部收藏")}</Button>}</Group>
+          <SimpleGrid cols={{ base: 1, xs: 2, md: key === "continue_watching" ? 2 : 3, xl: key === "continue_watching" ? 3 : 4 }}>{data[key].map((video) => <Stack key={video.id} gap={4}>
+            <VideoCard video={video} onOpen={() => navigate(`/videos/${video.id}${key === 'continue_watching' ? '?resume=1' : ''}`)} />
+            {key === 'continue_watching' && video.duration > 0 && <><Progress aria-label={tr("{{v0}}的观看进度", { v0: video.title })} value={(video as Dashboard['continue_watching'][number]).position / video.duration * 100} /><Badge variant="light">{tr("从 ")}{formatDuration((video as Dashboard['continue_watching'][number]).position)}{tr(" 继续")}</Badge></>}
+            {key === 'recent_edited' && video.edited_at && <Text size="xs" c="dimmed">{tr("编辑于 ")}{formatDate(video.edited_at)}</Text>}
+          </Stack>)}</SimpleGrid>
+      </Stack>)}
       <Paper withBorder p="md" component="section" aria-label={tr("存储概览")}><Stack gap="sm">
         <Title order={3}>{tr("存储概览")}</Title>
         <SimpleGrid cols={{ base: 1, xs: 2, lg: 4 }}>
@@ -44,17 +56,6 @@ export default function DashboardPage() {
         <Progress aria-label={tr("所在磁盘使用率")} value={data.storage.disk.total ? data.storage.disk.used / data.storage.disk.total * 100 : 0} />
         <Text size="xs" c="dimmed">{tr("所在磁盘已用 ")}{formatBytes(data.storage.disk.used)} / {formatBytes(data.storage.disk.total)}{tr("，包含其他应用、播放副本、缩略图、临时文件和备份；上方原文件与 HLS 大小为单独分类。")}</Text>
       </Stack></Paper>
-      {([
-        ['continue_watching', tr('继续观看')], ['recent_added', tr('最近添加')], ['recent_edited', tr('最近编辑')], ['favorites', tr('收藏')],
-      ] as const).map(([key, title]) => <Stack key={key} component="section" aria-label={title} gap="sm">
-        <Group justify="space-between"><Title order={3}>{title}</Title>{key === 'favorites' && <Button component={Link} to="/library?favorite=true" variant="subtle" size="xs">{tr("查看全部收藏")}</Button>}</Group>
-        {!data[key].length ? <Text size="sm" c="dimmed">{key === 'continue_watching' ? tr("暂无未看完的视频") : key === 'recent_edited' ? tr("暂无编辑结果") : key === 'favorites' ? tr("暂无收藏视频") : tr("暂无视频，点击上传开始整理")}</Text> :
-          <SimpleGrid cols={{ base: 1, xs: 2, md: 3, xl: 4 }}>{data[key].map((video) => <Stack key={video.id} gap={4}>
-            <VideoCard video={video} onOpen={() => navigate(`/videos/${video.id}${key === 'continue_watching' ? '?resume=1' : ''}`)} />
-            {key === 'continue_watching' && <><Progress aria-label={tr("{{v0}}的观看进度", { v0: video.title })} value={(video as Dashboard['continue_watching'][number]).position / video.duration * 100} /><Badge variant="light">{tr("从 ")}{formatDuration((video as Dashboard['continue_watching'][number]).position)}{tr(" 继续")}</Badge></>}
-            {key === 'recent_edited' && video.edited_at && <Text size="xs" c="dimmed">{tr("编辑于 ")}{formatDate(video.edited_at)}</Text>}
-          </Stack>)}</SimpleGrid>}
-      </Stack>)}
     </>}
   </Stack>
 }

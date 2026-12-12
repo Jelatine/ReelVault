@@ -22,12 +22,12 @@ function mount() {
   render(<MantineProvider><QueryClientProvider client={client}><MemoryRouter><DashboardPage /><Location /></MemoryRouter></QueryClientProvider></MantineProvider>)
   return client
 }
-test('empty sections and library entry are visible, with accurate disk classification labels', async () => {
+test('single onboarding prompt and library entry are visible, with accurate disk classification labels', async () => {
   vi.mocked(api.get).mockResolvedValue(empty)
   const client = mount()
-  await screen.findByText('暂无未看完的视频')
-  expect(screen.getByText('暂无收藏视频')).toBeDefined()
-  expect(screen.getByText('暂无编辑结果')).toBeDefined()
+  await screen.findByText('暂无视频，点击上传开始整理')
+  expect(screen.queryByText('暂无收藏视频')).toBeNull()
+  expect(screen.queryByText('暂无编辑结果')).toBeNull()
   expect(screen.getByText(/包含其他应用/)).toBeDefined()
   expect(screen.getByRole('link', { name: '打开视频库' }).getAttribute('href')).toBe('/library')
   client.clear()

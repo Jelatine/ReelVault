@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { tr, translateStoredText } from '../lib/i18n'
 import {
@@ -259,43 +261,46 @@ function FfmpegFeatures({ features }: { features?: Record<string, boolean> | nul
 export default function SettingsPage() {
   useTranslation()
 
+  const [params, setParams] = useSearchParams()
+  const [query, setQuery] = useState('')
+  const groups = [
+    { id: 'general', name: tr('通用'), keywords: tr('通知、应用安装、PWA'), content: <><PwaPanel /><NotificationPanel /></> },
+    { id: 'media', name: tr('媒体管理'), keywords: tr('导入、链接、缩略图、媒体分析'), content: <><ImportSettings /><LinkImportSettings /><SpritePanel /><MediaProbePanel /></> },
+    { id: 'playback', name: tr('播放与转码'), keywords: tr('编码、后台任务、Worker、HLS'), content: <><EncodingPanel /><WorkerPanel /><HlsSettings /></> },
+    { id: 'storage', name: tr('存储'), keywords: tr('存储位置、备份、恢复、WebDAV'), content: <><LocationsPanel /><StoragePanel /><BackupPanel /><WebdavPanel /></> },
+    { id: 'security', name: tr('安全'), keywords: tr('设备、登录、双因素认证、密码'), content: <><Devices /><TwoFactorPanel /><div><Title order={4} mb="sm">{tr('修改密码')}</Title><PasswordForm /></div></> },
+    { id: 'system', name: tr('系统'), keywords: tr('更新、监控、日志、运行状态'), content: <><UpdatePanel /><ObservabilityPanel /><SystemPanel /></> },
+  ]
+  const active = groups.find(group => group.id === params.get('section'))?.id
+  const term = query.trim().toLowerCase()
+  const visible = groups.filter(group => term
+    ? [group.name, group.keywords, group.id].join(' ').toLowerCase().includes(term)
+    : !active || active === group.id)
   return (
     <Stack maw={960}>
       <Group justify="space-between"><Title order={3}>{tr("设置")}</Title><LanguageSelect /></Group>
-      <Paper withBorder p="md">
-        <Devices />
-      </Paper>
-      <Paper withBorder p="md">
-        <UpdatePanel />
-      </Paper>
-      <Paper withBorder p="md">
-        <BackupPanel />
-      </Paper>
-      <Paper withBorder p="md"><ImportSettings /></Paper>
-      <Paper withBorder p="md"><PwaPanel /></Paper>
-      <Paper withBorder p="md"><NotificationPanel /></Paper>
-      <Paper withBorder p="md"><SpritePanel /></Paper>
-      <Paper withBorder p="md"><MediaProbePanel /></Paper>
-      <Paper withBorder p="md"><WorkerPanel /></Paper>
-      <Paper withBorder p="md">
-        <EncodingPanel />
-        <LocationsPanel />
-        <StoragePanel />
-        <TwoFactorPanel />
-        <LinkImportSettings />
-        <WebdavPanel />
-        <ObservabilityPanel />
-          <HlsSettings />
-      </Paper>
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Paper withBorder p="md">
-          <Title order={4} mb="sm">{tr("修改密码")}</Title>
-          <PasswordForm />
+      <TextInput type="search" aria-label={tr('搜索设置')} placeholder={tr('搜索设置')} value={query} onChange={event => setQuery(event.currentTarget.value)} />
+      <Group gap="xs">
+        {[{ id: '', name: tr('全部') }, ...groups].map(({ id, name }) => {
+          const selected = !term && (active ?? '') === id
+          return <Button key={id} size="xs" aria-pressed={selected} variant={selected ? 'filled' : 'default'} onClick={() => {
+            setQuery('')
+            const next = new URLSearchParams(params)
+            if (id) next.set('section', id)
+            else next.delete('section')
+            setParams(next)
+          }}>{name}</Button>
+        })}
+      </Group>
+      {!visible.length && <Text c="dimmed">{tr('没有匹配的设置')}</Text>}
+      {groups.map(group => <section key={group.id} hidden={!visible.includes(group)}>
+        <Paper withBorder radius="lg" p="md">
+          <Stack gap="lg">
+            <Text fw={700} c="violet">{group.name}</Text>
+            {group.content}
+          </Stack>
         </Paper>
-        <Paper withBorder p="md">
-          <SystemPanel />
-        </Paper>
-      </SimpleGrid>
+      </section>)}
     </Stack>
   )
 }

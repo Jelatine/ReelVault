@@ -3,7 +3,7 @@ import { tr } from '../lib/i18n'
 import { ScrollArea, Stack, Table, Text } from '@mantine/core'
 
 const shortcuts = () => [
-  ['/', tr("聚焦搜索")], ['U', tr("选择视频上传")], ['?', tr("打开此说明")],
+  ['/ · Ctrl/⌘ K', tr("聚焦搜索")], ['U', tr("选择视频上传")], ['?', tr("打开此说明")],
   [tr("方向键"), tr("在视频库卡片或列表行间移动焦点")], ['Enter', tr("打开聚焦的视频")],
   ['Delete', tr("将选中视频或聚焦的视频移到回收站（需确认）")],
   [tr("Shift + F10 / 菜单键"), tr("打开视频或文件夹菜单")], ['Esc', tr("关闭菜单/对话框，或取消视频选择")],

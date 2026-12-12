@@ -73,8 +73,9 @@ export default function AppLayout() {
   const showShortcuts = () => modals.open({ title: tr("快捷键说明"), size: 'lg', children: <ShortcutHelp /> })
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
-      if (shortcutBlocked(event)) return
-      if (event.key === '/') { event.preventDefault(); searchInput.current?.focus(); searchInput.current?.select() }
+      const commandSearch = (event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'k'
+      if (shortcutBlocked(event, commandSearch)) return
+      if (commandSearch || event.key === '/') { event.preventDefault(); searchInput.current?.focus(); searchInput.current?.select() }
       else if (event.key.toLowerCase() === 'u') { event.preventDefault(); fileInput.current?.click() }
       else if (event.key === '?') { event.preventDefault(); showShortcuts() }
     }

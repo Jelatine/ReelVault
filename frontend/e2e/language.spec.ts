@@ -18,7 +18,7 @@ test('语言切换保留登录输入、翻译已有错误并在刷新后持久�
   await page.getByLabel(/^Password/).fill('e2e-secret123')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Continue watching', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open library', exact: true })).toBeVisible()
   await page.goto('/settings')
   await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh')
   await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible()

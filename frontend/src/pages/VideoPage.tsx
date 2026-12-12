@@ -273,6 +273,7 @@ export default function VideoPage() {
     refetchInterval: 3000,
   })
   const { preferences, save: savePreferences } = usePlaybackPreferences()
+  const [theater, setTheater] = useState(false)
   const [loopRange, setLoopRange] = useState<LoopRange>()
   const [loopKey, setLoopKey] = useState(video?.stream_url)
   if (loopKey !== video?.stream_url) { setLoopKey(video?.stream_url); setLoopRange(undefined) }
@@ -337,7 +338,7 @@ export default function VideoPage() {
   const spriteJob = videoJobs.find((j) => j.kind === 'sprite' && ['running', 'queued', 'paused'].includes(j.status))
   const ctx: EditorContext = { video, currentTime: time, seek, play, pause, setOverlay: setOverlayStable }
   const ready = video.status === 'ready' && !video.deleted_at
-  const maxW = video.width && video.height ? `calc(70vh * ${video.width / video.height})` : undefined
+  const maxW = video.width && video.height ? `calc(${theater ? 82 : 70}vh * ${video.width / video.height})` : undefined
 
   const reprocess = async () => {
     await api.post(`/api/videos/${video.id}/reprocess`)
@@ -356,18 +357,19 @@ export default function VideoPage() {
 
   return (
     <Stack>
-      <Breadcrumbs>
-        <Anchor component={Link} to="/library">{tr("视频库")}</Anchor>
-        <Text truncate maw={400}>
-          {video.title}
-        </Text>
-      </Breadcrumbs>
+      <Group justify="space-between">
+        <Breadcrumbs style={{ minWidth: 0, flex: 1 }}>
+          <Anchor component={Link} to="/library">{tr("视频库")}</Anchor>
+          <Text truncate maw={400}>{video.title}</Text>
+        </Breadcrumbs>
+        <Button size="xs" variant={theater ? 'filled' : 'default'} aria-pressed={theater} onClick={() => setTheater(!theater)}>{tr('剧场模式')}</Button>
+      </Group>
       {folderMode && folderPlaylist.data && <PlaylistPanel folder={folderPlaylist.data} videoId={video.id} />}
       {folderMode && folderPlaylist.error && <Alert color="orange">{tr("文件夹列表载入失败，自动续播已停止：")}{folderPlaylist.error.message}</Alert>}
       {!folderMode && collection.data && <PlaylistPanel collection={collection.data} videoId={video.id} />}
       {!folderMode && collection.error && <Alert color="orange">{tr("合集载入失败，自动续播已停止：")}{collection.error.message}</Alert>}
       <Grid gap="lg">
-        <Grid.Col span={{ base: 12, lg: 8 }}>
+        <Grid.Col span={{ base: 12, lg: theater ? 12 : 8 }}>
           <Stack>
             <Box className="player-wrap" pos="relative" mx="auto" w="100%" maw={maxW}
               style={{ '--rv-transform': overlay.transform ?? 'none' } as React.CSSProperties}>
@@ -503,7 +505,7 @@ export default function VideoPage() {
             )}
           </Stack>
         </Grid.Col>
-        <Grid.Col span={{ base: 12, lg: 4 }}>
+        <Grid.Col span={{ base: 12, lg: theater ? 12 : 4 }}>
           <Stack>
             <Paper withBorder p="md">
               <InfoPanel key={`${video.id}:${video.updated_at}`} video={video} />

@@ -12,6 +12,9 @@ import {
   SegmentedControl,
   Select,
   SimpleGrid,
+  Skeleton,
+  Slider,
+  Menu,
   Stack,
   Table,
   TagsInput,
@@ -30,6 +33,7 @@ import {
   IconFolderShare,
   IconLayoutGrid,
   IconList,
+  IconKeyboard,
   IconRefresh,
   IconSelectAll,
   IconSortAscending,
@@ -39,7 +43,7 @@ import {
   IconUpload,
   IconX,
 } from '@tabler/icons-react'
-import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import BatchEditForm from '../editor/BatchEditForm'
 import AdvancedFilters from '../components/AdvancedFilters'
@@ -52,6 +56,7 @@ import VideoContextMenu from '../components/VideoContextMenu'
 import { contextPosition, keyboardContext, type MenuPosition } from '../lib/context-menu'
 import type { Video } from '../lib/types'
 import VideoRating from '../components/VideoRating'
+import ShortcutHelp from '../components/ShortcutHelp'
 import SelectionArea from '../components/SelectionArea'
 import { CLEAR_SELECTION_EVENT, VIDEO_DRAG_TYPE, selectRange, type Modifiers } from '../lib/selection'
 import { api, errorText } from '../lib/api'
@@ -150,6 +155,9 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
   const qc = useQueryClient()
   const folders = useFolders()
   const [view, setView] = useLocalStorage<'grid' | 'list'>({ key: 'rv-view', defaultValue: 'grid' })
+  const [density, setDensity] = useLocalStorage({ key: 'rv-density', defaultValue: 2 })
+  const columns = density === 1 ? { base: 2, sm: 3, md: 4, lg: 5, xl: 6 }
+    : density === 3 ? { base: 1, sm: 2, lg: 3 } : { base: 1, xs: 2, md: 3, lg: 4, xl: 5 }
   const [sort, setSort] = useLocalStorage({ key: 'rv-sort', defaultValue: 'captured' })
   const [storedOrder, setOrder] = useLocalStorage<'asc' | 'desc'>({ key: 'rv-order', defaultValue: 'desc' })
   const order = params.get('order') ?? storedOrder
@@ -191,8 +199,9 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
   const currentFilters = savedFilters(params, effectiveSort, order)
   const unchanged = smartFolder && sameFilters(smartFolder.filters, currentFilters)
   const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, params.get(key) ?? undefined]))
-  const { data, isLoading, error } = useVideos({ ...filters, auto, folder, tag, q, rating_min, favorite, sort: effectiveSort, order, page, page_size: PAGE_SIZE, smart: unchanged ? smartFolder.id : undefined })
+  const { data, isLoading, error, refetch } = useVideos({ ...filters, auto, folder, tag, q, rating_min, favorite, sort: effectiveSort, order, page, page_size: PAGE_SIZE, smart: unchanged ? smartFolder.id : undefined })
 
+  const filtered = !!(q || tag || auto || rating_min || favorite !== undefined || folder !== 'all' || smartFolder || FILTER_KEYS.some(key => params.has(key)))
   const filterKey = params.toString()
   useEffect(() => { anchor.current = null }, [filterKey])
   const [prevFilter, setPrevFilter] = useState(filterKey)
@@ -266,6 +275,35 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
     })
   }
 
+  const moveToTrash = useCallback(async (ids: string[]) => {
+    if (!await confirmAction({ title: tr('删除视频'), message: tr('将 {{v0}} 个视频移到回收站？', { v0: ids.length }), confirm: tr('移到回收站'), danger: true })) return
+    const refresh = () => {
+      for (const key of ['videos', 'folders', 'tags', 'collections', 'folder-playlist', 'dashboard']) {
+        void qc.invalidateQueries({ queryKey: [key] })
+      }
+    }
+    const report = (error: unknown) => notifications.show({ color: 'red', message: error instanceof Error ? error.message : String(error) })
+    try {
+      await api.post('/api/videos/batch', { ids, action: 'delete' })
+      setSelected([])
+      anchor.current = null
+      refresh()
+      const notice = notifications.show({
+        autoClose: 8000,
+        message: <Group gap="xs">{tr('已移到回收站')}
+          <Button size="compact-xs" variant="light" onClick={async () => {
+            notifications.hide(notice)
+            try {
+              await api.post('/api/videos/batch', { ids, action: 'restore' })
+              refresh()
+              notifications.show({ message: tr('视频已恢复') })
+            } catch (error) { report(error) }
+          }}>{tr('恢复')}</Button>
+        </Group>,
+      })
+    } catch (error) { report(error) }
+  }, [qc])
+
   const items = data?.items ?? []
   const highlights = data?.search_terms ?? q?.split(/\s+/) ?? []
   useEffect(() => {
@@ -286,20 +324,12 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
         const ids = selected.length ? selected : card?.dataset.videoId ? [card.dataset.videoId] : []
         if (!ids.length) return
         event.preventDefault()
-        void (async () => {
-          if (!await confirmAction({ title: tr("删除视频"), message: tr("将 {{v0}} 个视频移到回收站？", { v0: ids.length }), confirm: tr("移到回收站"), danger: true })) return
-          try {
-            await api.post('/api/videos/batch', { ids, action: 'delete' })
-            setSelected([]); anchor.current = null
-            for (const key of ['videos', 'folders', 'collections', 'folder-playlist']) void qc.invalidateQueries({ queryKey: [key] })
-            notifications.show({ message: tr("已移到回收站") })
-          } catch (e) { notifications.show({ color: 'red', message: e instanceof Error ? e.message : String(e) }) }
-        })()
+        void moveToTrash(ids)
       }
     }
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
-  }, [selected, navigate, qc])
+  }, [selected, navigate, moveToTrash])
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE))
 
   return (
@@ -308,8 +338,7 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
         <Group gap="xs">
           <Title order={3} style={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>{title}</Title>
           {q && <Button size="xs" variant="subtle" component={Link} to={`/content?q=${encodeURIComponent(q)}`}>{tr('搜索字幕内容')}</Button>}
-          <Text c="dimmed" size="sm">
-            {data?.total ?? 0}{tr(" 个视频")}</Text>
+          {data && <Text c="dimmed" size="sm">{data.total}{tr(" 个视频")}</Text>}
           {(q || tag) && (
             <ActionIcon variant="subtle" color="gray" aria-label={tr('清除搜索与标签筛选')} onClick={() => {
               const next = new URLSearchParams(params)
@@ -325,6 +354,8 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
           <ActionIcon variant="default" onClick={() => { const next = order === 'asc' ? 'desc' : 'asc'; setOrder(next); setFilter('order', next) }} aria-label={tr("排序方向")}>
             {order === 'asc' ? <IconSortAscending size={16} /> : <IconSortDescending size={16} />}
           </ActionIcon>
+          {view === 'grid' && <Slider w={78} mx={8} min={1} max={3} step={1} value={density} onChange={setDensity}
+            thumbLabel={tr('缩略图大小')} label={value => [tr('紧凑'), tr('标准'), tr('大图')][value - 1]} />}
           <SegmentedControl
             size="xs"
             value={view}
@@ -334,6 +365,10 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
               { value: 'list', label: <><IconList size={14} /><VisuallyHidden>{tr("列表")}</VisuallyHidden></> },
             ]}
           />
+          <ActionIcon className="desktop-hint" variant="subtle" color="gray" aria-label={tr('快捷键说明')}
+            onClick={() => modals.open({ title: tr('快捷键说明'), size: 'lg', children: <ShortcutHelp /> })}>
+            <IconKeyboard size={18} />
+          </ActionIcon>
           <Tooltip label={tr("全选本页")}>
             <ActionIcon variant="default" aria-label={tr('全选本页')} onClick={() => setSelected(items.map((v) => v.id))}>
               <IconSelectAll size={16} />
@@ -343,10 +378,6 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
       </Group>
 
       <Group>
-        <Select aria-label={tr("按评分筛选")} placeholder={tr("全部评分")} clearable w={150} value={rating_min ? String(rating_min) : null}
-          data={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: tr("{{v0}} 星及以上", { v0: n }) }))}
-          onChange={(value) => setFilter("rating_min", value)} />
-        <Button variant={favorite ? "filled" : "default"} onClick={() => setFilter("favorite", favorite ? null : "true")}>{tr("收藏")}</Button>
         <SmartFolderSave filters={currentFilters} />
         {smartFolder && !unchanged && <SmartFolderSave filters={currentFilters} folder={smartFolder} />}
       </Group>
@@ -356,12 +387,15 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
       {autoGroup.error && <Alert color="red">{errorText(autoGroup.error)}</Alert>}
 
       <AdvancedFilters />
-      {error && <Alert color="red">{error.message}</Alert>}
+      {error && <Alert color="red">{error.message} <Button variant="subtle" onClick={() => void refetch()}>{tr('重试')}</Button></Alert>}
+      {isLoading && <SimpleGrid cols={view === 'grid' ? columns : 1} aria-busy="true">
+        {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} radius="lg" height={view === 'grid' ? 190 : 56} />)}
+      </SimpleGrid>}
 
       <VisuallyHidden role="status" aria-atomic="true">{tr("已选择 ")}{selected.length}{tr(" 个")}</VisuallyHidden>
 
       {selected.length > 0 && (
-        <Paper withBorder p="xs" pos="sticky" top={70} style={{ zIndex: 5 }}>
+        <Paper withBorder p="xs" shadow="sm" className="selection-bar">
           <Group justify="space-between">
             <Text size="sm">{tr("已选择 ")}{selected.length}{tr(" 个")}</Text>
             <Group gap="xs">
@@ -371,7 +405,14 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
               <Button size="xs" variant="light" onClick={() => {
                 const modal = modals.open({ title: tr("批量编辑"), children: <BatchEditForm ids={selected} onDone={() => { modals.close(modal); setSelected([]) }} /> })
               }}>{tr("批量编辑")}</Button>
-              <Button size="xs" variant="light" leftSection={<IconRefresh size={14} />} onClick={async () => { if (await regenerateSprites(selected)) setSelected([]) }}>{tr("重新生成缩略图")}</Button>
+              <Menu>
+                <Menu.Target><Button size="xs" variant="default">{tr('更多')}</Button></Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item leftSection={<IconRefresh size={14} />} onClick={async () => {
+                    if (await regenerateSprites(selected)) setSelected([])
+                  }}>{tr('重新生成缩略图')}</Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
               <Button size="xs" variant="light" leftSection={<IconFolderShare size={14} />} onClick={openMove}>{tr("移动")}</Button>
               <Button size="xs" variant="light" leftSection={<IconTags size={14} />} onClick={openTags}>{tr("标签")}</Button>
               <Button
@@ -386,7 +427,7 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
                 variant="light"
                 color="red"
                 leftSection={<IconTrash size={14} />}
-                onClick={() => batch({ action: 'delete' }, tr("已移到回收站"))}
+                onClick={() => void moveToTrash(selected)}
               >{tr("删除")}</Button>
               <Button size="xs" variant="subtle" color="gray" onClick={() => setSelected([])}>{tr("取消")}</Button>
             </Group>
@@ -394,19 +435,23 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
         </Paper>
       )}
 
-      {!isLoading && items.length === 0 && (
+      {!error && !isLoading && items.length === 0 && (
         <Center mih={300}>
           <Stack align="center" gap="xs">
+            {filtered || page > 1 ? <>
+              <Text fw={500}>{q ? tr('没有匹配的搜索结果') : tr('当前范围内没有视频')}</Text>
+              <Button component={Link} to="/library" variant="light">{tr('全部视频')}</Button>
+            </> : <>
             <IconUpload size={48} color="gray" />
             <Text c="dimmed">{tr("还没有视频，点击右上角「上传」或直接把文件拖到页面中")}</Text>
+            </>}
           </Stack>
         </Center>
       )}
 
-      <Text size="xs" c="dimmed">{tr("Shift 连选 · Ctrl/⌘ 多选 · 在空白区域拖动框选 · 拖到侧栏文件夹移动 · Esc 取消选择 · ? 快捷键说明")}</Text>
-      <SelectionArea selected={selected} onSelect={setSelected}>
+      {items.length > 0 && <SelectionArea selected={selected} onSelect={setSelected}>
       {view === 'grid' ? (
-        <SimpleGrid cols={{ base: 1, xs: 2, sm: 2, md: 3, lg: 4, xl: 5 }} spacing="md">
+        <SimpleGrid cols={columns} spacing={density === 1 ? 'xs' : 'md'} className={density === 1 ? 'compact-grid' : undefined}>
           {items.map((v) => (
             <VideoCard
               key={v.id}
@@ -471,7 +516,7 @@ function LibraryContent({ smartFolder }: { smartFolder?: SmartFolder }) {
         </Table.ScrollContainer>
       )}
 
-      </SelectionArea>
+      </SelectionArea>}
       {context && <VideoContextMenu key={`${context.video.id}:${context.position.x}:${context.position.y}`} {...context} close={() => setContext(undefined)} />}
 
       {totalPages > 1 && (
