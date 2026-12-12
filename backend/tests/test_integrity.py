@@ -55,6 +55,7 @@ def test_import_queues_a_low_priority_decode_check(
     client: TestClient, settings: Settings, damaged: Path, samples: dict[str, Path]
 ) -> None:
     settings.integrity_check = True
+    settings.prebuild_timing = True
     video = upload_ready(client, damaged)
     (job,) = integrity_jobs(client, video["id"])
     assert job.priority == 0
@@ -64,7 +65,9 @@ def test_import_queues_a_low_priority_decode_check(
     assert any("error while decoding" in line for line in report["sample"])
     clean = upload_ready(client, samples["a"])
     (job,) = integrity_jobs(client, clean["id"])
-    wait_job(client, job.id)
+    assert wait_job(client, job.id)["status"] == "succeeded"
+    assert (settings.derived_dir / clean["id"] / "timing.json").is_file()
+    assert not (settings.derived_dir / video["id"] / "timing.json").exists()
     assert client.get(f"/api/videos/{clean['id']}").json()["integrity"]["errors"] == 0
 
 

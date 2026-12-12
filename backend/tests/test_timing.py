@@ -162,3 +162,44 @@ def test_changed_source_and_canceled_job_do_not_publish(
     with pytest.raises(RuntimeError, match="视频文件已变化"):
         asyncio.run(timing.timing_index(settings, "changed", source, 0))
     assert not list((settings.derived_dir / "changed").iterdir())
+
+
+def test_packed_window_skips_json_and_recovers_truncation(
+    client: TestClient,
+    settings: Settings,
+    samples: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(timing, "PACK_THRESHOLD", 20)
+    video = upload_ready(client, samples["a"])
+    url = f"/api/videos/{video['id']}/timing"
+    full = client.get(url).json()
+    assert client.get(url, params={"fields": "keys"}).json() == {"keyframes": full["keyframes"]}
+    params = {"fields": "frames", "window_start": 0}
+    expected = {**full, "keyframes": [], "total": 100, "offset": 0}
+    with monkeypatch.context() as patch:
+        patch.setattr(timing, "_cached", lambda *a: pytest.fail("unexpected JSON read"))
+        assert client.get(url, params=params).json() == expected
+    packed = settings.derived_dir / video["id"] / "timing.frames"
+    size = packed.stat().st_size
+    packed.write_bytes(packed.read_bytes()[:-8])
+    assert client.get(url, params=params).json() == expected
+    assert packed.stat().st_size == size
+
+
+def test_dense_keyframes_window_budget(tmp_path: Path) -> None:
+    import json
+
+    source = tmp_path / "src"
+    source.touch()
+    path = tmp_path / "timing.json"
+    path.write_bytes(b"{}")
+    signature = timing._signature(source, 0)
+    frames = [i / 60 for i in range(432000)]
+    timing._pack(path, signature, frames)
+    result = timing._read_window(path, signature, 3600)
+    assert result and result["frames"] == frames[215998:219603]
+    assert result["total"] == 432000 and result["offset"] == 215998
+    assert len(json.dumps(result)) < 65536
+    source.write_bytes(b"replacement")
+    assert timing._read_window(path, timing._signature(source, 0), 3600) is None

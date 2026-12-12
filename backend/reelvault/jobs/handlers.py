@@ -1130,6 +1130,12 @@ async def integrity(ctx: JobContext, job: Job) -> None:
         }
         db.commit()
     errors = report["errors"]
+    if ctx.settings.prebuild_timing and job.priority == 0 and not errors and not report["aborted"]:
+        ctx.set_progress(1, "预建帧索引")
+        try:
+            await timing_index(ctx.settings, video.id, source, info.video_index, handle=ctx.handle)
+        except (FFmpegError, OSError, RuntimeError, ValueError) as exc:
+            ctx.log(f"预建帧索引失败：{exc}", "warning")
     ctx.set_progress(1, f"发现 {errors} 处解码错误" if errors else "未发现解码错误")
 
 

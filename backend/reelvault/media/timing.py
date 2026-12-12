@@ -6,6 +6,10 @@ import asyncio
 import bisect
 import json
 import math
+import mmap
+import sys
+from array import array
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from weakref import WeakValueDictionary
@@ -45,9 +49,85 @@ def _signature(source: Path, stream_index: int) -> Signature:
     return str(source), stat.st_size, stat.st_mtime_ns, stream_index
 
 
+# Derived accelerator for large indexes. JSON stays authoritative and portable.
+PACK_THRESHOLD = 65_536
+
+
+def _header(path: Path, signature: Signature) -> bytes:
+    stat = path.stat()
+    return (
+        json.dumps(["rv1", sys.byteorder, signature, stat.st_size, stat.st_mtime_ns]).encode()
+        + b"\n"
+    )
+
+
+def _pack(path: Path, signature: Signature, frames: list[float]) -> None:
+    target = path.with_suffix(".frames")
+    if len(frames) < PACK_THRESHOLD:
+        target.unlink(missing_ok=True)
+        return
+    temporary = path.with_name(f"frames-{new_id()}.tmp")
+    try:
+        with temporary.open("wb") as output:
+            output.write(_header(path, signature))
+            output.write(len(frames).to_bytes(8, "little"))
+            for offset in range(0, len(frames), PACK_THRESHOLD):
+                array("d", frames[offset : offset + PACK_THRESHOLD]).tofile(output)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _read_window(
+    path: Path, signature: Signature, start: int
+) -> dict[str, list[float] | int] | None:
+    try:
+        with path.with_suffix(".frames").open("rb") as stream:
+            header = _header(path, signature)
+            if stream.read(len(header)) != header:
+                return None
+            count = int.from_bytes(stream.read(8), "little")
+            with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                if not count or len(data) != len(header) + 8 + count * 8:
+                    return None
+                with memoryview(data)[len(header) + 8 :].cast("d") as frames:
+                    first = max(0, bisect.bisect_left(frames, start) - 2)
+                    stop = bisect.bisect_right(frames, start + 60) + 2
+                    window = list(frames[first:stop])
+                    if not all(math.isfinite(t) and t >= 0 for t in window) or window != sorted(
+                        window
+                    ):
+                        return None
+                    return {
+                        "frames": window,
+                        "keyframes": [],
+                        "offset": first,
+                        "total": len(frames),
+                    }
+    except (OSError, ValueError):
+        return None
+
+
+async def frame_window(
+    settings: Settings, video_id: str, source: Path, stream_index: int, start: int
+) -> dict[str, list[float] | int]:
+    path = settings.derived_dir / video_id / "timing.json"
+    signature = _signature(source, stream_index)
+    packed = await asyncio.to_thread(_read_window, path, signature, start)
+    if packed is not None and _signature(source, stream_index) == signature:
+        return packed
+    index = await timing_index(settings, video_id, source, stream_index)
+    result = timing_window(index, start)
+    result["keyframes"] = []
+    return result
+
+
 def _remember(path: Path, signature: Signature, index: Index) -> None:
     global _recent
-    if len(index["frames"]) <= 1_000_000:
+    if path.name == "timing.json":
+        with suppress(OSError):
+            _pack(path, signature, index["frames"])
+    if len(index["frames"]) < PACK_THRESHOLD:
         stat = path.stat()
         _recent = (path, signature, stat.st_mtime_ns, stat.st_size, index)
 
