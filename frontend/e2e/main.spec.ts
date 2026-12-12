@@ -1345,5 +1345,12 @@ test('连续点击进度条立即响应首次并合并后续未缓冲跳转', as
   await page.mouse.up()
   await expect.poll(() => media.evaluate((v: HTMLVideoElement) => Math.round(v.currentTime))).toBe(10)
   await expect(media).toHaveAttribute('data-seeks', '3')
+  // Force a failed media grant independently of whether native is installed.
+  await page.route('**/local-stream?*', route => route.fulfill({
+    json: { url: 'http://127.0.0.1:1/unavailable' },
+  }))
+  await page.reload()
+  await expect.poll(() => media.evaluate((v: HTMLVideoElement) => v.currentSrc)).toContain(url + '/stream?')
+  await expect.poll(() => media.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
   expect((await page.request.get(url, { timeout: 3000 })).ok()).toBe(true)
 })

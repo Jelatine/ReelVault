@@ -44,12 +44,29 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
 
   const player = useRef<MediaPlayerInstance>(null)
   const touchRoot = useRef<HTMLDivElement>(null)
-  const source = streamUrl(video)
+  const fallback = streamUrl(video)
+  const local = !hlsUrl && location.protocol === 'http:' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) &&
+    fallback.startsWith(`/api/videos/${video.id}/stream?`)
+  const [session] = useState(() => crypto.randomUUID?.() ?? Math.random())
+  const grant = useQuery({
+    queryKey: ['local-stream', session, fallback],
+    enabled: local,
+    queryFn: ({ signal }) => api.post<{ url: string | null }>(
+      fallback.replace('/stream?', '/local-stream?'), {}, { signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]) },
+    ),
+    retry: false, staleTime: Infinity, gcTime: 0,
+  })
+  const [failed, setFailed] = useState<string>()
+  const nativeUrl = local && grant.data?.url !== failed ? grant.data?.url : null
+  const source = nativeUrl || fallback
+  const pending = local && grant.isPending
+  const recovery = useRef<{ position: number; playing: boolean } | null>(null)
   useEffect(() => {
     const root = touchRoot.current
     if (!root) return
     return installSliderSeek(root)
-  }, [source, hlsUrl])
+  }, [source, hlsUrl, pending])
   const touchHold = useRef(false)
   const touch = useMediaQuery('(any-pointer: coarse)')
   const [gestureMessage, setGestureMessage] = useState('')
@@ -57,7 +74,7 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
     if (!touch || !touchRoot.current) return
     return installTouchPlayer(touchRoot.current, () => player.current, setGestureMessage,
       (holding) => { touchHold.current = holding })
-  }, [touch, video.stream_url, hlsUrl])
+  }, [touch, source, hlsUrl, pending])
   const mergedRef = useMergedRef(player, ref)
   const [sourceError, setSourceError] = useState<{ url: string; message: string }>()
   const resumedToken = useRef<number | undefined>(undefined)
@@ -117,6 +134,15 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
       void qc.invalidateQueries({ queryKey: ['playback', video.id] })
     }
   }, [endpoint, video.id, video.deleted_at, qc])
+  const recoverStream = () => {
+    if (!nativeUrl) return
+    recovery.current = {
+      position: player.current?.currentTime || lastPosition.current,
+      playing: !!player.current && !player.current.state.paused,
+    }
+    setFailed(nativeUrl)
+  }
+  if (pending) return <div aria-busy="true" style={{ aspectRatio: '16 / 9', maxHeight: '70vh' }} />
   const nativeProps: React.VideoHTMLAttributes<HTMLVideoElement> = { preload: hlsUrl ? 'none' : 'metadata' }
   const type = video.container === 'webm' ? 'video/webm' : 'video/mp4'
   return (
@@ -136,7 +162,11 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
         <Text size="xs" c="dimmed">{tr("播放 ")}{history.data.play_count}{tr(" 次")}{history.data.last_played_at ? tr(" · 最近播放 {{v0}}", { v0: formatDate(history.data.last_played_at) }) : ""}</Text>
       </Group>
     )}
-    <div ref={touchRoot} className={touch ? 'touch-player' : undefined}>
+    <div ref={touchRoot} onErrorCapture={event => {
+      // A failed <source> can leave the video waiting for another candidate
+      // without Vidstack emitting a player-level error.
+      if (event.target instanceof HTMLSourceElement || event.target instanceof HTMLVideoElement) recoverStream()
+    }} className={touch ? 'touch-player' : undefined}>
     <MediaPlayer
       key={hlsUrl ?? source}
       ref={mergedRef}
@@ -150,8 +180,17 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
           provider.config = { capLevelToPlayerSize: true, startLevel: 0, maxBufferLength: 20, maxMaxBufferLength: 40 }
         }
       }}
-      onError={(error) => { if (hlsUrl) setSourceError({ url: hlsUrl, message: error.message }) }}
+      onError={(error) => {
+        if (hlsUrl) setSourceError({ url: hlsUrl, message: error.message })
+        else recoverStream()
+      }}
       onCanPlay={() => {
+        if (recovery.current && player.current && !nativeUrl) {
+          const { position, playing } = recovery.current
+          recovery.current = null
+          if (position > 0) player.current.currentTime = position
+          if (playing) void player.current.play().catch(() => {})
+        }
         seekInitial()
         resumeFromHistory()
         if (resumeSource && resumedToken.current !== resumeSource.token && player.current) {
