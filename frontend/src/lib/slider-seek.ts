@@ -1,3 +1,9 @@
+import type { MediaPlayerInstance } from '@vidstack/react'
+
+export function seekBookmark(player: MediaPlayerInstance | null, time: number) {
+  player?.remoteControl.seek(time, new Event('bookmark-seek'))
+}
+
 const repeatWindow = 300
 
 // Preserve Vidstack's request and drag lifecycle. Only defer repeated cold seeks.
@@ -27,11 +33,14 @@ export function installSliderSeek(root: HTMLElement) {
     if (event === replay) return
     window.clearTimeout(timer)
     const target = event.target
-    if (!(target instanceof Element) || !target.closest('[data-media-time-slider]')) return
+    if (!(target instanceof Element)) return
+    const slider = target.closest('[data-media-time-slider]')
+    const bookmark = (event as CustomEvent<number> & { trigger?: Event }).trigger?.type === 'bookmark-seek'
+    if (!slider && !bookmark) return
     const now = performance.now()
     const immediate = now - last >= repeatWindow
     last = now
-    const released = dragged
+    const released = slider && dragged
     dragged = false
     if (immediate || released) return
     const time = (event as CustomEvent<number>).detail

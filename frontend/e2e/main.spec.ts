@@ -603,6 +603,16 @@ test('个人书签备注、进度条跳转、手动章节与删除', async ({ pa
   await page.getByRole('button',{name:'章节',exact:true}).click()
   await expect(page.getByRole('menuitemradio',{name:/第二章/})).toBeVisible()
   await page.getByRole('menuitemradio',{name:/第二章/}).click()
+  const media = page.locator('video')
+  await media.evaluate(async (v: HTMLVideoElement) => {
+    v.muted = true
+    v.playbackRate = 0.5
+    await v.play()
+  })
+  await page.getByRole('button', { name: '跳转书签 重点检查', exact: true }).click()
+  await expect.poll(() => media.evaluate((v: HTMLVideoElement) =>
+    !v.paused && !v.seeking && v.currentTime > 1.3 && v.currentTime < 2)).toBe(true)
+  await media.evaluate((v: HTMLVideoElement) => v.pause())
   await page.screenshot({path:testInfo.outputPath('bookmark-player.png'),fullPage:true})
   await page.reload()
   await expect(page.getByText('修订备注',{exact:true})).toBeVisible()

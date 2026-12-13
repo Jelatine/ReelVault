@@ -23,6 +23,7 @@ import {
 } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { seekBookmark } from '../lib/slider-seek'
 import type { MediaPlayerInstance } from '@vidstack/react'
 import {
   IconArrowsJoin,
@@ -427,7 +428,7 @@ export default function VideoPage() {
                 setParams(next)
               }} />}
 
-            {ready && <BookmarkPanel key={`bookmarks:${video.stream_url}`} video={video} currentTime={time} seek={seek} />}
+            {ready && <BookmarkPanel key={`bookmarks:${video.stream_url}`} video={video} currentTime={time} seek={t => seekBookmark(player.current, t)} />}
 
             {ready && tool === 'trim' && <FrameControls video={video} currentTime={time} seek={seek} pause={pause} />}
 

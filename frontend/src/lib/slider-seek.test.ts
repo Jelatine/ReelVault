@@ -57,3 +57,22 @@ test('drag previews cancel an outstanding click and release commits immediately'
   vi.runAllTimers()
   expect(received).toEqual([1, 8])
 })
+
+test('bookmark and slider clicks share one pending unbuffered seek', () => {
+  const { root, seek, received } = setup()
+  const bookmark = (detail: number) => root.querySelector('video')!.dispatchEvent(
+    Object.assign(new CustomEvent('media-seek-request', { detail, bubbles: true }),
+      { trigger: new Event('bookmark-seek') }),
+  )
+  bookmark(10)
+  seek(20)
+  bookmark(30)
+  expect(received).toEqual([10])
+  vi.advanceTimersByTime(300)
+  expect(received).toEqual([10, 30])
+  bookmark(40)
+  bookmark(50)
+  seek(60)
+  vi.advanceTimersByTime(300)
+  expect(received).toEqual([10, 30, 40, 60])
+})

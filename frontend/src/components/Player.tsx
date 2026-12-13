@@ -8,7 +8,7 @@ import { defaultLayoutIcons, DefaultVideoLayout } from '@vidstack/react/player/l
 import { forwardRef, useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Group, Text } from '@mantine/core'
 import { useMediaQuery, useMergedRef } from '@mantine/hooks'
-import { installSliderSeek } from '../lib/slider-seek'
+import { installSliderSeek, seekBookmark } from '../lib/slider-seek'
 import { installTouchPlayer } from '../lib/touch-player'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
@@ -259,7 +259,7 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
         noScrubGesture={touch}
         icons={defaultLayoutIcons}
         slots={{ captionButton: null, captions: null, qualityMenuItemsStart: <QualityMenuItems />, afterTimeSlider: <PlayerMarkers bookmarks={bookmarks} chapters={chapters} duration={video.duration}
-          seek={(time) => { if (player.current) player.current.currentTime = time }} /> }}
+          seek={time => seekBookmark(player.current, time)} /> }}
         thumbnails={video.thumbnails_url ?? undefined}
         playbackRates={[0.5, 0.75, 1, 1.25, 1.5, 2, 3]}
       />
