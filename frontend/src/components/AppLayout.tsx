@@ -33,7 +33,7 @@ import { useEffect, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import RouteContent from './RouteContent'
 import { useAuth } from '../lib/auth'
-import { VIDEO_ACCEPT, VIDEO_EXTENSIONS } from '../lib/constants'
+import { VIDEO_ACCEPT, VIDEO_DROPZONE_ACCEPT, VIDEO_EXTENSIONS } from '../lib/constants'
 import { useJobs, useUpdateStatus } from '../lib/queries'
 import { uploads } from '../lib/uploads'
 import FolderNav from './FolderNav'
@@ -226,13 +226,13 @@ export default function AppLayout() {
         type="file"
         multiple
         hidden
-        accept={VIDEO_ACCEPT.join(',')}
+        accept={VIDEO_ACCEPT}
         onChange={(e) => {
           addFiles(Array.from(e.currentTarget.files ?? []))
           e.currentTarget.value = ''
         }}
       />
-      <Dropzone.FullScreen onDrop={addFiles} accept={VIDEO_ACCEPT} activateOnClick={false}>
+      <Dropzone.FullScreen onDrop={addFiles} accept={VIDEO_DROPZONE_ACCEPT} activateOnClick={false}>
         <Group justify="center" mih={200} style={{ pointerEvents: 'none' }}>
           <IconUpload size={48} />
           <Text size="xl">{tr("松开鼠标上传视频")}</Text>
