@@ -77,8 +77,9 @@ fn parse_timing(py: Python<'_>, raw: &[u8]) -> PyResult<(Vec<f64>, Vec<f64>)> {
 mod media;
 
 #[pyfunction]
-fn serve_media(py: Python<'_>) -> PyResult<()> {
-    Ok(py.allow_threads(media::serve)?)
+#[pyo3(signature = (bind="127.0.0.1:0"))]
+fn serve_media(py: Python<'_>, bind: &str) -> PyResult<()> {
+    Ok(py.allow_threads(|| media::serve(bind))?)
 }
 
 #[pymodule]

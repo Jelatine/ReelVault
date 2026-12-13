@@ -472,11 +472,16 @@ PR 和推送到 main 或 refactor 分支时，按变更路径运行只读检查�
 
 播放器会立即响应首次点击和已缓冲区跳转。对连续点击的未缓冲位置，播放器在最后一次点击后等待 110 毫秒再提交目标。拖动期间只更新预览，松开时立即跳转。
 
-安装下方的 Rust 扩展并重启后，通过 HTTP 在 localhost、127.0.0.1 或 [::1] 访问时，视频详情页可使用独立的本机媒体进程。首次申请播放时启动，日志会显示 `Local media server ready` 和随机端口。设置 `REELVAULT_LOCAL_MEDIA=false` 并重启可关闭。远程访问、缺少扩展、对象存储和本机媒体加载失败时沿用 FastAPI 视频流，HLS 保持原有路径。
+视频详情页的原始播放优先使用 Rust。Python 验证登录和文件权限，Rust 直接处理浏览器的 Range 请求。首次申请播放时，日志会显示 `Local media server ready` 和监听地址。未安装扩展、授权失败或播放地址无法加载时，播放器会回退到 FastAPI 的 `/stream`。HLS、下载和其他 API 保持原有路径。设置 `REELVAULT_LOCAL_MEDIA=false` 并重启可关闭 Rust 播放。
 
-后端验证登录和来源后签发只对应单个已打开文件的播放地址。地址在闲置 10 分钟后失效，持有地址的本机程序在有效期内可能读取该文件，请勿分享或记录地址。每个地址保留最多两个并行传输，新的读取会中断更早的传输。开放式 Range 每次最多返回 8 MiB。Linux 和 macOS 优先使用 sendfile，其他支持的平台使用分块读写。
+- 本机 HTTP 使用 `make native` 安装或更新扩展并重启后端。默认只监听回环地址的随机端口。
+- 可信局域网 HTTP 直连需要设置 `REELVAULT_MEDIA_LAN=true` 和 `REELVAULT_MEDIA_PORT=34124`。Rust 将监听所有 IPv4 接口，请仅向可信网络开放该端口。浏览器必须能通过网页所在主机的同一端口号 34124 访问 Rust。
+- HTTPS 使用 `REELVAULT_MEDIA_PROXY=true` 和 `REELVAULT_MEDIA_PORT=34124`。按 `deploy/nginx.conf.example` 将同源 `/_media/` 转发给 Rust，保留网页的 Host 和端口。代理和后端在同一台机器上时无需启用 LAN。请关闭播放地址的访问日志。
+- Docker Compose 已包含扩展和以上配置。HTTP 使用 34124，HTTPS 通过 Caddy 内网转发。仅使用 HTTPS 时可删除 Compose 的 `34124:34124` 宿主机映射。固定媒体端口仅供一个后端进程使用。
 
-启用指标采集后，可通过现有的 `/api/system/metrics` 查看活跃传输数 `reelvault_stream_active`、发现断连或淘汰旧请求后的清理时间 `reelvault_stream_cleanup_seconds` 和非流式 API 请求耗时 `reelvault_api_seconds`。清理计时从服务发现断连开始，客户端实际等待时间可用以下测试测量。
+后端验证登录和来源后签发只对应单个已打开文件的播放地址。地址在闲置 10 分钟后失效，能访问媒体端口并持有地址的程序在有效期内可能读取该文件，请勿分享或记录地址。每个地址保留最多两个并行传输，新的读取会中断更早的传输。开放式 Range 每次最多返回 8 MiB。Linux 和 macOS 优先使用 sendfile，其他支持的平台使用分块读写。
+
+启用指标采集后，可通过现有的 `/api/system/metrics` 查看活跃传输数 `reelvault_stream_active`、发现断连或淘汰旧请求后的清理时间 `reelvault_stream_cleanup_seconds` 和非流式 API 请求耗时 `reelvault_api_seconds`。Rust 的 `reelvault_rust_first_chunk_seconds` 记录首次正文写入完成时间，`reelvault_rust_io_seconds` 记录文件读取或 sendfile 调用时间（含套接字等待），`reelvault_rust_transfer_seconds` 记录到最后一次成功写入的耗时。清理计时从服务发现断连开始，客户端实际等待时间可用以下测试测量。
 
 完成 `make native`、安装前端依赖及 Playwright Chromium 后，从 backend 目录执行以下命令。使用本机可播放的 MP4 文件，测试只读原文件并创建独立临时库。
 
@@ -490,7 +495,7 @@ PR 和推送到 main 或 refactor 分支时，按变更路径运行只读检查�
 
 在 Linux 或 macOS 上安装 Rust、uv 和后端开发依赖（`cd backend && uv sync --frozen`），再从仓库根目录执行 `make native-test`。该命令用 maturin 构建 PyO3 扩展，安装到后端虚拟环境，运行时间戳一致性测试并比较两个独立进程的解析耗时和峰值内存。已有环境只需 `make native` 并重启服务。扩展使用 CPython 3.11+ 的稳定 ABI，每个系统和架构需要对应的 wheel。
 
-从 `backend` 执行 `.venv/bin/reelvault` 即可使用已安装的扩展。重新执行精确同步（`uv sync`）可能移除单独安装的扩展，之后重新执行 `make native`。没有扩展或输入时间戳精度超出微秒时自动使用 Python。默认容器和发布包使用 Python，FFprobe 扫描、数据库和 API 不变。
+从 `backend` 执行 `.venv/bin/reelvault` 即可使用已安装的扩展。重新执行精确同步（`uv sync`）可能移除单独安装的扩展，之后重新执行 `make native`。没有扩展或输入时间戳精度超出微秒时自动使用 Python。Docker 镜像包含 Rust 扩展，未安装扩展的发布包使用 Python，FFprobe 扫描、数据库和 API 不变。
 
 ## 路线图
 

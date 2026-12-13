@@ -112,3 +112,45 @@ def test_stalled_worker_shutdown_does_not_hold_new_sessions(tmp_path):
             await server.stop()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_network_playback(settings, samples, scheme):
+    import socket
+
+    from fastapi.testclient import TestClient
+
+    from reelvault.main import create_app
+    from reelvault.playback_metrics import registry
+
+    from .conftest import HEADERS, login, upload_ready
+
+    metric = "reelvault_rust_first_chunk_seconds_count"
+    before = registry.get_sample_value(metric)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        settings.media_port = sock.getsockname()[1]
+    settings.media_lan = scheme == "http"
+    settings.media_proxy = scheme == "https"
+    origin = f"{scheme}://library.example:8443"
+    app = create_app(settings)
+    with TestClient(app, base_url=origin, client=("192.168.1.5", 1234), headers=HEADERS) as client:
+        login(client)
+        video = upload_ready(client, samples["a"])
+        endpoint = f"/api/videos/{video['id']}/local-stream?v=1"
+        assert client.post(endpoint, headers={"Origin": "https://other"}).json() == {"url": None}
+        headers = {"Origin": origin}
+        url = client.post(endpoint, headers=headers).json()["url"]
+        prefix = (
+            "/_media/" if scheme == "https" else f"http://library.example:{settings.media_port}/"
+        )
+        assert url.startswith(prefix)
+        token = url.removeprefix(prefix)
+        assert len(token) == 64
+        target = f"http://127.0.0.1:{settings.media_port}/{token}"
+        with httpx.Client(trust_env=False) as media:
+            assert media.get(target, headers={"Origin": "https://other"}).status_code == 403
+            part = media.get(target, headers={**headers, "Range": "bytes=3-15"})
+            assert part.status_code == 206
+            assert part.content == samples["a"].read_bytes()[3:16]
+    assert registry.get_sample_value(metric) == before + 1

@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 34123
     local_media: bool = True
+    media_port: int = Field(0, ge=0, le=65535)
+    media_lan: bool = False
+    media_proxy: bool = False
 
     # Initial admin account. When unset, the first visitor is asked to create one.
     admin_user: str | None = None

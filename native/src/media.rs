@@ -53,7 +53,16 @@ impl Session {
             active.push(current.clone());
         }
         eprintln!("start");
-        let result = transfer(&self.file, socket, start, end);
+        let mut stats = TransferStats::default();
+        let result = transfer(&self.file, socket, start, end, &mut stats);
+        if let Some(first) = stats.first {
+            eprintln!(
+                "timing {} {} {}",
+                first.as_secs_f64(),
+                stats.io.as_secs_f64(),
+                stats.elapsed.as_secs_f64()
+            );
+        }
         let finished = Instant::now();
         self.active
             .lock()
@@ -234,13 +243,38 @@ fn send_file(file: &File, socket: &TcpStream, offset: u64, len: usize) -> io::Re
     }
 }
 
-fn transfer(file: &File, socket: &mut TcpStream, mut offset: u64, end: u64) -> io::Result<()> {
+#[derive(Default)]
+struct TransferStats {
+    first: Option<Duration>,
+    io: Duration,
+    elapsed: Duration,
+}
+
+fn transfer(
+    file: &File,
+    socket: &mut TcpStream,
+    mut offset: u64,
+    end: u64,
+    stats: &mut TransferStats,
+) -> io::Result<()> {
+    let started = Instant::now();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     while offset < end {
-        let len = (end - offset).min(1024 * 1024) as usize;
+        // Bound the first write and recheck socket errors between chunks.
+        let len = (end - offset).min(if stats.first.is_none() {
+            64 * 1024
+        } else {
+            512 * 1024
+        }) as usize;
+        let before = Instant::now();
         match send_file(file, socket, offset, len) {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-            Ok(n) => offset += n as u64,
+            Ok(n) => {
+                stats.io += before.elapsed();
+                stats.elapsed = started.elapsed();
+                stats.first.get_or_insert(stats.elapsed);
+                offset += n as u64;
+            }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e)
                 if matches!(
@@ -259,6 +293,7 @@ fn transfer(file: &File, socket: &mut TcpStream, mut offset: u64, end: u64) -> i
     let mut buf = vec![0; 256 * 1024];
     while offset < end {
         let len = (end - offset).min(buf.len() as u64) as usize;
+        let before = Instant::now();
         #[cfg(unix)]
         let n = std::os::unix::fs::FileExt::read_at(file, &mut buf[..len], offset)?;
         #[cfg(windows)]
@@ -266,14 +301,17 @@ fn transfer(file: &File, socket: &mut TcpStream, mut offset: u64, end: u64) -> i
         if n == 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
+        stats.io += before.elapsed();
         socket.write_all(&buf[..n])?;
+        stats.elapsed = started.elapsed();
+        stats.first.get_or_insert(stats.elapsed);
         offset += n as u64;
     }
     Ok(())
 }
 
-pub fn serve() -> io::Result<()> {
-    let listener = TcpListener::bind("127.0.0.1:0")?;
+pub fn serve(bind: &str) -> io::Result<()> {
+    let listener = TcpListener::bind(bind)?;
     let port = listener.local_addr()?.port();
     let sessions = Sessions::default();
     let clients = sessions.clone();

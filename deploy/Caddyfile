@@ -11,6 +11,13 @@
 
 {$REELVAULT_SITE} {
 	tls internal
+	handle_path /_media/* {
+		reverse_proxy reelvault:34124 {
+			header_up -Cookie
+			header_up -Authorization
+			header_up Origin https://{http.request.hostport}
+		}
+	}
 	# Event streams are flushed immediately; uploads and Range requests pass through.
 	reverse_proxy reelvault:34123
 }

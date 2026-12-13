@@ -6,11 +6,15 @@ services:
     restart: unless-stopped
     ports:
       - "34123:34123"
+      - "34124:34124"
     volumes:
       - ./data:/data
       # Optional: mount an existing video folder and scan it from Settings
       # - /path/to/videos:/import:ro
     environment:
+      REELVAULT_MEDIA_LAN: "true"
+      REELVAULT_MEDIA_PORT: "34124"
+      REELVAULT_MEDIA_PROXY: "true"
       # Leave empty to create the admin account in the browser on first visit
       REELVAULT_ADMIN_USER: ${REELVAULT_ADMIN_USER:-}
       REELVAULT_ADMIN_PASSWORD: ${REELVAULT_ADMIN_PASSWORD:-}

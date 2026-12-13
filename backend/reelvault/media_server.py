@@ -1,4 +1,4 @@
-"""Lazy, loopback-only Rust subprocess. The pipe is its only control channel."""
+"""Lazy, capability-protected Rust subprocess. The pipe is its only control channel."""
 
 from __future__ import annotations
 
@@ -11,13 +11,16 @@ import secrets
 import sys
 from pathlib import Path
 
-from .playback_metrics import active, cancel
+from starlette.datastructures import URL
+
+from .playback_metrics import active, cancel, first_chunk, media_io, transfer_time
 
 log = logging.getLogger(__name__)
 
 
 class MediaServer:
-    def __init__(self) -> None:
+    def __init__(self, bind: str = "127.0.0.1:0") -> None:
+        self.bind = bind
         self.lock = asyncio.Lock()
         self.process: asyncio.subprocess.Process | None = None
         self.port = 0
@@ -32,6 +35,11 @@ class MediaServer:
                 if line == b"start\n":
                     current += 1
                     gauge.inc()
+                elif line.startswith(b"timing "):
+                    _, first, io, elapsed = line.split()
+                    first_chunk.observe(float(first))
+                    media_io.observe(float(io))
+                    transfer_time.observe(float(elapsed))
                 elif line == b"done\n" or line.startswith(b"cancel "):
                     current -= 1
                     gauge.dec()
@@ -46,7 +54,8 @@ class MediaServer:
         self.process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-c",
-            "import reelvault_native as n; n.serve_media()",
+            "import sys, reelvault_native as n; n.serve_media(sys.argv[1])",
+            self.bind,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -55,7 +64,7 @@ class MediaServer:
         self.reader = asyncio.create_task(self._metrics(self.process.stderr))
         assert self.process.stdout
         self.port = int(await self.process.stdout.readline())
-        log.info("Local media server ready on 127.0.0.1:%d", self.port)
+        log.info("Local media server ready on %s:%d", self.bind.rsplit(":", 1)[0], self.port)
 
     async def stop(self) -> None:
         proc, self.process = self.process, None
@@ -108,6 +117,10 @@ class MediaServer:
                             return None
                         if reply != b"true\n":
                             raise OSError("media process unavailable")
+                        if origin.startswith("https://"):
+                            return f"/_media/{token}"
+                        if self.bind.startswith("0.0.0.0:"):
+                            return str(URL(origin).replace(port=self.port, path=f"/{token}"))
                         return f"http://127.0.0.1:{self.port}/{token}"
                     except (asyncio.CancelledError, OSError, ValueError):
                         await self.stop()

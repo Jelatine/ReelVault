@@ -20,6 +20,7 @@ vi.mock('@mantine/core', () => ({
 vi.mock('@vidstack/react', () => ({
   isHLSProvider: (p: { type?: string }) => p?.type === 'hls',
   MediaPlayer: forwardRef(function MockPlayer(props: {
+    src: { src: string }; onError: () => void;
     children: ReactNode; onCanPlay: () => void; onProviderChange: (p: typeof provider) => void; onPlaying: () => void; onPause: () => void;
     onRateChange: (rate: number) => void; onVolumeChange: (detail: {volume: number; muted: boolean}) => void;
     playbackRate: number; volume: number; muted: boolean;
@@ -27,6 +28,8 @@ vi.mock('@vidstack/react', () => ({
   }, ref) {
     useImperativeHandle(ref, () => media)
     return <div>
+      <output data-testid="source">{props.src.src}</output>
+      <button onClick={props.onError}>stream error</button>
       <output data-testid="rate">{props.playbackRate}</output>
       <output data-testid="volume">{props.volume}</output>
       <output data-testid="muted">{String(props.muted)}</output>
@@ -203,4 +206,15 @@ test('HLS provider uses bundled library and a source switch restores position an
   expect(media.currentTime).toBe(16)
   expect(media.play).toHaveBeenCalledOnce()
   client.clear()
+})
+
+test('prefers a granted Rust stream and falls back on media failure', async () => {
+  vi.mocked(api.post).mockResolvedValueOnce({ url: '/_media/grant' })
+  vi.mocked(api.get).mockResolvedValue([])
+  const video = { id: 'remote', duration: 120, container: 'mp4', stream_url: '/api/videos/remote/stream?v=1' } as Video
+  render(<QueryClientProvider client={new QueryClient()}><Player video={video} /></QueryClientProvider>)
+  await screen.findByText('/_media/grant')
+  expect(api.post).toHaveBeenCalledWith('/api/videos/remote/local-stream?v=1', {}, expect.anything())
+  fireEvent.click(screen.getByText('stream error'))
+  await screen.findByText(video.stream_url)
 })

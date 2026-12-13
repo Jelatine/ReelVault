@@ -835,15 +835,20 @@ def _local_source(
     settings: Settings = Depends(get_settings),
 ) -> tuple[Path, str, str] | None:
     origin = request.headers.get("origin")
-    if (
-        not settings.local_media
-        or not request.client
-        or request.client.host not in {"127.0.0.1", "::1"}
-        or request.url.hostname not in {"localhost", "127.0.0.1", "::1"}
-        or origin != f"http://{request.url.netloc}"
-        or "forwarded" in request.headers
-        or "x-forwarded-for" in request.headers
-    ):
+    if not settings.local_media or not origin or not request.client:
+        return None
+    if origin == f"https://{request.url.netloc}":
+        if not settings.media_proxy or not settings.media_port:
+            return None
+    elif origin == f"http://{request.url.netloc}":
+        if "forwarded" in request.headers or "x-forwarded-for" in request.headers:
+            return None
+        if not settings.media_lan and (
+            request.client.host not in {"127.0.0.1", "::1"}
+            or request.url.hostname not in {"localhost", "127.0.0.1", "::1"}
+        ):
+            return None
+    else:
         return None
     video = get_video(db, video_id, allow_deleted=True)
     path = stream_path(settings, video, hevc=codec == "hevc")

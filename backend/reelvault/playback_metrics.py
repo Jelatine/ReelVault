@@ -15,6 +15,24 @@ cancel = Histogram(
     buckets=buckets,
     registry=registry,
 )
+first_chunk = Histogram(
+    "reelvault_rust_first_chunk_seconds",
+    "Time to first completed body write",
+    buckets=buckets,
+    registry=registry,
+)
+media_io = Histogram(
+    "reelvault_rust_io_seconds",
+    "Successful read or sendfile time including sendfile backpressure",
+    buckets=buckets,
+    registry=registry,
+)
+transfer_time = Histogram(
+    "reelvault_rust_transfer_seconds",
+    "Body transfer through last successful write",
+    buckets=buckets,
+    registry=registry,
+)
 latency = Histogram(
     "reelvault_api_seconds",
     "API response duration excluding video streams",

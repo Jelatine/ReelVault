@@ -267,7 +267,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     install_error_handlers(app)
     app.state.settings = settings
-    app.state.media_server = MediaServer()
+    media_host = "0.0.0.0" if settings.media_lan else "127.0.0.1"
+    app.state.media_server = MediaServer(f"{media_host}:{settings.media_port}")
     app.state.totp_limiter = LoginLimiter(5, 15 * 60)
     app.state.login_limiter = LoginLimiter(
         settings.login_max_failures, settings.login_lock_minutes * 60

@@ -8,8 +8,14 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
+# ---- abi3 native extension ----
+FROM rust:1-bookworm AS native
+WORKDIR /native
+COPY native/ ./
+RUN PYO3_NO_PYTHON=1 cargo build --locked --release
+
 # ---- runtime ----
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
@@ -26,6 +32,8 @@ COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY backend/reelvault ./reelvault
 RUN uv sync --frozen --no-dev
+COPY --from=native /native/target/release/libreelvault_native.so /app/.venv/lib/python3.12/site-packages/reelvault_native.abi3.so
+RUN .venv/bin/python -c "import reelvault_native; assert reelvault_native.serve_media"
 COPY --from=web /web/dist ./reelvault/static
 
 RUN useradd --system --uid 1000 --home /data reelvault \

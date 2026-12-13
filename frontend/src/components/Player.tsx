@@ -45,22 +45,21 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
   const player = useRef<MediaPlayerInstance>(null)
   const touchRoot = useRef<HTMLDivElement>(null)
   const fallback = streamUrl(video)
-  const local = !hlsUrl && location.protocol === 'http:' &&
-    ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) &&
+  const tryNative = !hlsUrl &&
     fallback.startsWith(`/api/videos/${video.id}/stream?`)
   const [session] = useState(() => crypto.randomUUID?.() ?? Math.random())
   const grant = useQuery({
     queryKey: ['local-stream', session, fallback],
-    enabled: local,
+    enabled: tryNative,
     queryFn: ({ signal }) => api.post<{ url: string | null }>(
       fallback.replace('/stream?', '/local-stream?'), {}, { signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]) },
     ),
     retry: false, staleTime: Infinity, gcTime: 0,
   })
   const [failed, setFailed] = useState<string>()
-  const nativeUrl = local && grant.data?.url !== failed ? grant.data?.url : null
+  const nativeUrl = tryNative && grant.data?.url !== failed ? grant.data?.url : null
   const source = nativeUrl || fallback
-  const pending = local && grant.isPending
+  const pending = tryNative && grant.isPending
   const recovery = useRef<{ position: number; playing: boolean } | null>(null)
   useEffect(() => {
     const root = touchRoot.current
