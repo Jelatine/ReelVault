@@ -34,7 +34,7 @@ export default function WorkerPanel() {
     <NumberInput label={tr('并发任务数')} description={tr('可设置 1–32 个任务，默认 2。')} min={1} max={32} allowDecimal={false} allowNegative={false}
       value={workers} onChange={setValue} disabled={!status.data || busy} maw={320} />
     <Text size="sm" c="dimmed">{tr('建议从 2 开始；4 核以下、内存较少，或播放与页面卡顿时设为 1。资源充足时逐步尝试 3–4，并观察 CPU、内存和磁盘负载。')}</Text>
-    <Text size="sm" c="dimmed">{tr('每个 FFmpeg 会使用多个线程，转写任务会各自加载模型；硬件编码也受设备会话数限制。增加并发不保证单个任务更快。')}</Text>
+    <Text size="sm" c="dimmed">{tr('每个 FFmpeg 会使用多个线程，硬件编码也受设备会话数限制。增加并发不保证单个任务更快。')}</Text>
     <Text size="sm" c="dimmed">{tr('保存后无需重启，设置会保留。增加并发立即用于排队任务；降低并发不会中断已开始的任务，待占用槽位数低于新上限后再启动排队任务。同源视频任务仍串行，已开始的暂停任务也占槽位。')}</Text>
     {status.isError && <Text c="red" size="sm">{errorText(status.error)}</Text>}
     <Button w="fit-content" loading={busy} disabled={!status.data || !valid || workers === status.data.workers} onClick={() => void save()}>

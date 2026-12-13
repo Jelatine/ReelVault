@@ -321,7 +321,7 @@ def test_ingest_budget_failure_marks_video_retryable(client, monkeypatch):
 
 
 @pytest.mark.parametrize("status", ["running", "paused"])
-@pytest.mark.parametrize("kind", ["hls", "link_import"])
+@pytest.mark.parametrize("kind", ["hls"])
 def test_written_job_files_are_not_reserved_twice(client, settings, monkeypatch, status, kind):
     settings.storage_warning_mb = 150
     settings.storage_warning_percent = 0
@@ -335,9 +335,7 @@ def test_written_job_files_are_not_reserved_twice(client, settings, monkeypatch,
         db.add(job)
         db.commit()
         job_id = job.id
-    directory = settings.tmp_dir / (
-        f"link-{job_id}-download" if kind == "link_import" else f"job-{job_id}"
-    )
+    directory = settings.tmp_dir / (f"job-{job_id}")
     directory.mkdir()
     path = directory / "output.part"
     path.write_bytes(b"x" * (8 * MIB))

@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 
 const headers = { 'X-Requested-With': 'ReelVault' }
@@ -19,6 +18,11 @@ async function upload(page: import('@playwright/test').Page, data: Buffer, name:
 }
 
 test('字幕全文搜索、时间点跳转、故障刷新恢复和手机英文布局', async ({ page }, testInfo) => {
+  const external: string[] = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (/^https?:$/.test(url.protocol) && url.hostname !== '127.0.0.1') external.push(url.href)
+  })
   await login(page)
   const source = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=blue:size=320x240:rate=15:duration=6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'])
   const video = await upload(page, source, '字幕内容搜索.mp4')
@@ -38,8 +42,6 @@ test('字幕全文搜索、时间点跳转、故障刷新恢复和手机英文�
   expect((await page.request.put(`/api/videos/${video.id}/playback`, { headers, data: { position: 4.5, started: true } })).ok()).toBe(true)
   await page.goto(`/videos/${video.id}?t=2.250&resume=1`)
   await expect.poll(() => page.locator('video').evaluate((el: HTMLVideoElement) => el.currentTime)).toBeCloseTo(2.25, 1)
-  // Disabled transcription hides its panel; manually attached subtitles remain searchable.
-  await expect(page.getByText('语音转写与内容搜索', { exact: true })).toHaveCount(0)
   await page.goto(`/content?video_id=${video.id}`)
   expect(new URL(page.url()).searchParams.get('video_id')).toBe(video.id)
   await page.getByRole('textbox', { name: '搜索字幕内容', exact: true }).fill('紫色')
@@ -64,34 +66,5 @@ test('字幕全文搜索、时间点跳转、故障刷新恢复和手机英文�
   await page.reload()
   await expect(page.getByText('Matching subtitle segments: 0', { exact: true })).toBeVisible()
   expect(await (await page.request.get(`/api/videos/${video.id}/download`)).body()).toEqual(source)
-})
-
-test('真实 Whisper 转写字幕并从搜索结果定位', async ({ page }, testInfo) => {
-  test.skip(!process.env.REELVAULT_TEST_WHISPER_CACHE || !process.env.REELVAULT_TEST_SPEECH, 'requires a prepared local Whisper model and speech fixture')
-  await login(page)
-  const video = await upload(page, readFileSync(process.env.REELVAULT_TEST_SPEECH!), '真实语音.mp4')
-  await page.goto(`/videos/${video.id}`)
-  await page.getByRole('button', { name: '转写语音', exact: true }).click()
-  await expect(page.getByText(/^已生成 [1-9].* 个字幕片段/)).toBeVisible()
-  await page.getByRole('link', { name: '搜索此视频的字幕', exact: true }).click()
-  await page.getByRole('textbox', { name: '搜索字幕内容', exact: true }).fill('purple elephant')
-  await page.getByRole('button', { name: '搜索', exact: true }).click()
-  await expect(page.getByText(/^找到 [1-9].* 个字幕片段$/)).toBeVisible()
-  await page.getByRole('link', { name: /真实语音/ }).click()
-  await expect.poll(() => page.locator('video').evaluate((el: HTMLVideoElement) => el.readyState)).toBeGreaterThanOrEqual(2)
-  await page.locator('video').evaluate((el: HTMLVideoElement) => el.play())
-  await expect.poll(() => page.locator('video').evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0.1)
-  await page.getByRole('button', { name: '用户菜单', exact: true }).click()
-  await page.getByRole('menu').getByLabel('界面语言').selectOption('en')
-  await page.keyboard.press('Escape')
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByText('Speech transcription and content search', { exact: true }).scrollIntoViewIfNeeded()
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
-  await page.screenshot({ path: testInfo.outputPath('transcription-mobile-english.png'), animations: 'disabled' })
-  const silence = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=black:size=320x180:rate=15:duration=3', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'])
-  const silent = await upload(page, silence, 'silence.mp4')
-  await page.goto(`/videos/${silent.id}`)
-  await page.getByRole('button', { name: 'Transcribe speech', exact: true }).click()
-  await expect(page.getByText('Transcription complete; no speech detected', { exact: true })).toBeVisible()
-  expect((await (await page.request.get(`/api/videos/${silent.id}/transcription`)).json()).track.segments).toBe(0)
+  expect(external).toEqual([])
 })

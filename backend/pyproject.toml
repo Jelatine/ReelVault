@@ -17,25 +17,12 @@ dependencies = [
     "pypinyin==0.55.0",
     "cryptography>=50.0.2",
     "qrcode>=8.2",
-    "sqlite-vec==0.1.9",
     "defusedxml==0.7.1",
     "prometheus-client>=0.26.0",
 ]
 
 [project.scripts]
 reelvault = "reelvault.__main__:main"
-
-[project.optional-dependencies]
-link-import = [
-    "yt-dlp[default]>=2026.8.19",
-]
-transcription = [
-    "av>=11,<19",
-    "faster-whisper==1.2.1",
-]
-s3 = [
-    "boto3>=1.40,<2",
-]
 
 [dependency-groups]
 dev = [

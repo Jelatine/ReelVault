@@ -314,14 +314,10 @@ def test_restart_preserves_access_but_restore_revokes_player_credential(settings
         login(client)
         auth = credential(client)
         archive = create_backup(settings, tmp_path / "backup.zip")
-    restarted = Settings(
-        data_dir=settings.data_dir, static_dir=tmp_path / "no-static", update_check=False
-    )
+    restarted = Settings(data_dir=settings.data_dir, static_dir=tmp_path / "no-static")
     with TestClient(create_app(restarted), headers=HEADERS) as client:
         assert len(listing(client, "/dav/", auth)) == 4
-    restored = Settings(
-        data_dir=tmp_path / "restored", static_dir=tmp_path / "no-static", update_check=False
-    )
+    restored = Settings(data_dir=tmp_path / "restored", static_dir=tmp_path / "no-static")
     restore_backup(archive, restored)
     with TestClient(create_app(restored), headers=HEADERS) as client:
         assert client.get("/dav/", headers=auth).status_code == 404
@@ -356,7 +352,6 @@ def test_real_webdav_client_download_and_ffprobe_over_http(settings, samples, tm
             **os.environ,
             "REELVAULT_DATA_DIR": str(settings.data_dir),
             "REELVAULT_STATIC_DIR": str(tmp_path / "no-static"),
-            "REELVAULT_UPDATE_CHECK": "false",
         }
         if os.name == "nt":
             # No descriptor inheritance on Windows: hand over the free port instead.

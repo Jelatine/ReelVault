@@ -1,5 +1,8 @@
 {
-  "local_play_failed": {"en": "Could not open the local player.", "zh": "无法启动本地播放器"},
+  "local_play_failed": {
+    "en": "Could not open the local player.",
+    "zh": "无法启动本地播放器"
+  },
   "admin_exists": {
     "en": "An administrator account already exists.",
     "zh": "管理员账号已存在"
@@ -420,10 +423,6 @@
     "en": "Cannot read the video subtitle tracks.",
     "zh": "无法读取视频字幕轨道"
   },
-  "upgrade_conflict": {
-    "en": "The upgrade cannot start. Check deployment settings and active tasks.",
-    "zh": "无法开始升级，请检查部署设置与运行中任务"
-  },
   "upload_folder_deleted": {
     "en": "The destination folder was deleted. Cancel and choose another location.",
     "zh": "目标文件夹已删除，请取消并重新选择上传位置"
@@ -451,22 +450,6 @@
   "validation_error": {
     "en": "The request contains invalid values. Check the form and try again.",
     "zh": "请求包含无效参数，请检查表单后重试"
-  },
-  "original_cache_busy": {
-    "en": "Finish the tasks using this video first.",
-    "zh": "请先结束使用该视频的任务"
-  },
-  "original_not_cached": {
-    "en": "The original is in object storage. Download a local copy from the video details first.",
-    "zh": "原视频保存在对象存储中，请先在视频详情下载本地副本"
-  },
-  "original_not_remote": {
-    "en": "This original is not (yet) stored in object storage.",
-    "zh": "该视频的原文件不在对象存储中"
-  },
-  "object_storage_unavailable": {
-    "en": "Object storage is unavailable or the original was changed externally. Nothing was deleted; please try again later.",
-    "zh": "对象存储暂不可用，请稍后重试"
   },
   "range_not_satisfiable": {
     "en": "The requested byte range is invalid.",
@@ -612,22 +595,6 @@
     "zh": "验证器设置已过期，请重新开始",
     "en": "Authenticator setup expired. Start again."
   },
-  "link_import_disabled": {
-    "zh": "链接导入尚未启用",
-    "en": "Link import is not enabled."
-  },
-  "link_import_unavailable": {
-    "zh": "未安装 yt-dlp，无法启用链接导入",
-    "en": "The optional yt-dlp downloader is not installed."
-  },
-  "link_import_rights_required": {
-    "zh": "请确认有权下载并遵守版权与站点条款",
-    "en": "Confirm your permission to download and comply with copyright and the site’s terms."
-  },
-  "link_import_url_invalid": {
-    "zh": "下载链接无效或来源地址不允许",
-    "en": "The download URL is invalid, unavailable or uses a blocked address."
-  },
   "audit_event_invalid": {
     "zh": "审计事件类型无效",
     "en": "Invalid audit event type."
@@ -647,102 +614,6 @@
   "playback_cache_busy": {
     "zh": "请先结束播放缓存生成任务",
     "en": "Finish or cancel the playback cache task first."
-  },
-  "transcription_disabled": {
-    "en": "Local speech transcription is disabled.",
-    "zh": "管理员尚未启用本地语音转写"
-  },
-  "transcription_dependency_missing": {
-    "en": "Install the optional transcription dependency.",
-    "zh": "请安装可选 transcription 依赖"
-  },
-  "transcription_no_audio": {
-    "en": "This video has no audio track.",
-    "zh": "视频没有音轨"
-  },
-  "transcription_duration_limit": {
-    "en": "This video exceeds the transcription duration limit of {{hours}} hours.",
-    "zh": "视频超过部署设置的转写时长上限（{{hours}} 小时）"
-  },
-  "transcription_busy": {
-    "en": "Finish the active transcription task first.",
-    "zh": "请先结束语音转写任务"
-  },
-  "vision_disabled": {
-    "en": "Visual search has not been enabled.",
-    "zh": "画面搜索尚未启用"
-  },
-  "vision_busy": {
-    "en": "The vision service is busy. Try again shortly.",
-    "zh": "视觉模型正在处理其他任务，请稍后重试"
-  },
-  "vision_service_failed": {
-    "en": "The vision service rejected the request. Check its deployment token and logs.",
-    "zh": "视觉服务拒绝请求，请检查部署令牌与服务日志"
-  },
-  "vision_unavailable": {
-    "en": "The vision service cannot be reached. Check its deployment configuration.",
-    "zh": "视觉服务无法连接，请检查部署配置"
-  },
-  "vision_protocol_invalid": {
-    "en": "The vision service returned an incompatible model or invalid response.",
-    "zh": "视觉服务模型或响应不兼容"
-  },
-  "vision_text_invalid": {
-    "en": "Enter a frame description of 1–512 characters.",
-    "zh": "请输入 1–512 字符的画面描述"
-  },
-  "vision_image_invalid": {
-    "en": "The query image is empty or too large.",
-    "zh": "查询图片大小不符合要求"
-  },
-  "vision_index_busy": {
-    "en": "Finish the active visual indexing task first.",
-    "zh": "请先结束画面索引任务"
-  },
-  "vision_duration_invalid": {
-    "en": "Visual indexing supports videos up to 24 hours.",
-    "zh": "画面索引仅支持最长 24 小时的视频"
-  },
-  "vision_frame_missing": {
-    "en": "The indexed frame is missing or stale. Rebuild the visual index.",
-    "zh": "画面索引不存在或已过期，请重新生成"
-  },
-  "ai_disabled": {
-    "zh": "管理员尚未启用 AI 分析",
-    "en": "AI analysis has not been enabled."
-  },
-  "ai_faces_disabled": {
-    "zh": "管理员尚未启用人脸分析",
-    "en": "Face analysis has not been enabled."
-  },
-  "ai_index_required": {
-    "zh": "请先生成有效的画面索引",
-    "en": "Generate a valid visual index first."
-  },
-  "ai_busy": {
-    "zh": "请先结束 AI 分析任务",
-    "en": "Finish the AI analysis task first."
-  },
-  "ai_stale": {
-    "zh": "分析记录已过期，请重新分析",
-    "en": "The analysis has expired. Analyze the video again."
-  },
-  "ai_tags_invalid": {
-    "zh": "请选择当前分析提出的标签",
-    "en": "Choose tags suggested by the current analysis."
-  },
-  "ai_group_missing": {
-    "zh": "人脸分组不存在",
-    "en": "The face group does not exist."
-  },
-  "ai_group_target_invalid": {
-    "zh": "请选择另一个人脸分组",
-    "en": "Choose a different face group."
-  },
-  "ai_face_missing": {
-    "zh": "人脸记录不存在或已过期",
-    "en": "The face observation is missing or expired."
   },
   "ffmpeg_component_missing": {
     "en": "FFmpeg is missing components this operation needs: {{components}}. Install a full FFmpeg build.",

@@ -27,6 +27,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - run: cd backend && uv sync --locked
+      - run: cd native && cargo fetch --locked && uvx maturin==1.16.0 --version
       - run: make native
       - name: Record raw timings and verify output
         shell: bash

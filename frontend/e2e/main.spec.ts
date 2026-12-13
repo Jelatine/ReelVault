@@ -816,21 +816,6 @@ test('真实上传、解码播放、精确剪辑与结果播放', async ({ page 
   await expect(page.getByText(/烧录字幕/).first()).toBeVisible()
 })
 
-test('升级徽章、发布说明与部署方式提示', async ({ page, context }) => {
-  await context.route('**/api/system/update', (route) => route.fulfill({ json: {
-    current_version: '0.1.0', latest_version: '0.2.0', update_available: true,
-    release: { tag: 'v0.2.0', name: '测试版本', url: 'https://example.com/release', notes: '测试发布说明', published_at: null, prerelease: false },
-    checked_at: null, check_error: null, check_enabled: false, repo: 'Jelatine/ReelVault',
-    install_mode: 'source', can_auto_upgrade: false, auto_upgrade_blocker: '源码运行需手动升级',
-    instructions: 'git pull', phase: 'idle', message: '', error: null,
-  } }))
-  await login(page)
-  await page.getByRole('link', { name: '新版本 v0.2.0' }).click()
-  await expect(page.getByText('有新版本', { exact: true })).toBeVisible()
-  await expect(page.getByText('测试发布说明', { exact: true })).toBeVisible()
-  await expect(page.getByText('源码运行需手动升级，升级方法：')).toBeVisible()
-})
-
 test('任务中心优先级、暂停继续、取消和失败重试交互', async ({ page, context }) => {
   // Fixed responses make control transitions deterministic; real process signals,
   // scheduling and retry output are verified by backend integration tests.

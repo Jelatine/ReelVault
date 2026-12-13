@@ -267,7 +267,7 @@ def test_backup_requires_and_restores_audio_assets(
         login(client)
         asset = upload_music(client, music)
         archive = create_backup(settings, tmp_path / "audio.zip")
-    target = Settings(data_dir=tmp_path / "restored", update_check=False)
+    target = Settings(data_dir=tmp_path / "restored")
     target.ensure_dirs()
     with pytest.raises(BackupError, match="缺少"):
         restore_backup(archive, target)

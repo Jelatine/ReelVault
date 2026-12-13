@@ -115,8 +115,6 @@ async def upload_image(
                 ffmpeg_args(
                     settings.ffmpeg,
                     [
-                        "-protocol_whitelist",
-                        "file,pipe",
                         "-f",
                         FORMATS[ext],
                         "-i",

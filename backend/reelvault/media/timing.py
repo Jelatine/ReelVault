@@ -254,7 +254,15 @@ async def _load(
         cached = await asyncio.to_thread(_cached, candidate, signature)
         if cached is not None:
             return cached
-    args = [settings.ffprobe, "-v", "error", "-select_streams", str(stream_index)]
+    args = [
+        settings.ffprobe,
+        "-protocol_whitelist",
+        "file,pipe",
+        "-v",
+        "error",
+        "-select_streams",
+        str(stream_index),
+    ]
     if keyframes_only:
         args += ["-skip_frame", "nokey"]
     args += [

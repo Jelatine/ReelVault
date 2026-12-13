@@ -67,8 +67,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: app, context: '.', buildarg: REELVAULT_S3_EXTRA=1}
-          - {name: vision, context: vision, buildarg: REELVAULT_FACES_EXTRA=1}
+          - {name: app, context: '.'}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -78,16 +77,15 @@ jobs:
       - name: Build once and smoke-test each architecture
         env:
           NAME: ${{ matrix.name }}
-          BUILDARG: ${{ matrix.buildarg }}
           CONTEXT: ${{ matrix.context }}
         run: |
           sudo apt-get update && sudo apt-get install -y skopeo
           docker buildx build --platform linux/amd64,linux/arm64 --provenance=false \
-            --build-arg "$BUILDARG" --output "type=oci,dest=$NAME.tar" "$CONTEXT"
+            --output "type=oci,dest=$NAME.tar" "$CONTEXT"
           for arch in amd64 arm64; do
             skopeo --override-arch "$arch" copy "oci-archive:$NAME.tar" "docker-daemon:local:$arch"
             if [[ "$NAME" == app ]]; then
-              docker run --rm --platform "linux/$arch" --entrypoint python "local:$arch" -c 'import reelvault.main, boto3'
+              docker run --rm --platform "linux/$arch" --entrypoint python "local:$arch" -c 'import reelvault.main'
             else
               docker run --rm --platform "linux/$arch" "local:$arch" --help
             fi
@@ -123,18 +121,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sha256sum -c app.tar.sha256 vision.tar.sha256 "reelvault-$VERSION.tar.gz.sha256"
+          sha256sum -c app.tar.sha256 "reelvault-$VERSION.tar.gz.sha256"
           sudo apt-get update && sudo apt-get install -y skopeo
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           skopeo copy --all oci-archive:app.tar "docker://$image:$VERSION"
-          skopeo copy --all oci-archive:vision.tar "docker://$image-vision:$VERSION"
           flags=()
           if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --generate-notes "${flags[@]}" "reelvault-$VERSION.tar.gz" "reelvault-$VERSION.tar.gz.sha256"
           if [[ "$VERSION" != *-* ]]; then
-            for repo in "$image" "$image-vision"; do
+            for repo in "$image"; do
               skopeo copy --all "docker://$repo:$VERSION" "docker://$repo:latest"
               skopeo copy --all "docker://$repo:$VERSION" "docker://$repo:${VERSION%.*}"
             done

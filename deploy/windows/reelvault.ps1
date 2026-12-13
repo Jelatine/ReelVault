@@ -23,7 +23,6 @@ param(
 
 $ErrorActionPreference = "Stop"
 $TaskName = "ReelVault"
-$RestartExitCode = 75  # reelvault.updates.RESTART_EXIT_CODE
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Backend = Join-Path $Root "backend"
 $DataDir = [System.IO.Path]::GetFullPath($DataDir)
@@ -94,7 +93,8 @@ if (-not $static) {
 }
 
 Set-Location $Backend
-$uvArgs = @("run", "--frozen", "--no-dev", "--with", "../native")
+$env:CARGO_NET_OFFLINE = "true"
+$uvArgs = @("run", "--offline", "--frozen", "--no-dev", "--with", "../native")
 if (-not (Test-Path "..\native\Cargo.toml")) {
     Fail "缺少 native 目录。请下载包含 native 源码的完整发布包或仓库，解压后重新运行 deploy\windows\start.cmd。"
 }
@@ -139,9 +139,6 @@ $env:REELVAULT_DATA_DIR = $DataDir
 $env:REELVAULT_PORT = "$Port"
 # UTF-8 for logs and files, as on Linux.
 $env:PYTHONUTF8 = "1"
-# One-click upgrades are only verified for the Ubuntu install; upgrade by
-# downloading the new release instead. Set to true in reelvault.env to opt in.
-if (-not $env:REELVAULT_ALLOW_SELF_UPDATE) { $env:REELVAULT_ALLOW_SELF_UPDATE = "false" }
 
 while ($true) {
     if ($Background) {
@@ -156,9 +153,7 @@ while ($true) {
         & $Uv @uvArgs
         $code = $LASTEXITCODE
     }
-    if ($code -eq $RestartExitCode) {
-        Write-Host "升级完成，正在重新启动"
-    } elseif ($Background -and $code -ne 0) {
+    if ($Background -and $code -ne 0) {
         # Like systemd Restart=on-failure: retry after a crash, keep a clean stop.
         Start-Sleep -Seconds 5
     } else {

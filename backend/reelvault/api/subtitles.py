@@ -5,7 +5,7 @@ import hashlib
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Form, UploadFile
+from fastapi import APIRouter, Depends, Form, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..auth import require_auth
 from ..config import Settings
-from ..content_search import index_track
+from ..content_search import index_track, search_content
 from ..db import get_db
 from ..errors import APIError
 from ..library import abs_path, rel_path
@@ -24,7 +24,7 @@ from ..media.subtitles import FORMATS, to_vtt
 from ..models import EditPreset, Job, MediaAsset, SubtitleTrack, Video, new_id
 from ..original_response import local_original
 from .deps import get_settings
-from .scenes import signature
+from .scenes import ready_video, signature
 from .videos import get_video
 
 router = APIRouter(prefix="/api", tags=["subtitles"], dependencies=[Depends(require_auth)])
@@ -292,3 +292,19 @@ async def delete_asset(
     path.unlink(missing_ok=True)
     (settings.assets_dir / f"{asset_id}.webvtt").unlink(missing_ok=True)
     return {"ok": True}
+
+
+@router.get("/content-search")
+def content_search(
+    response: Response,
+    q: str = Query("", max_length=512),
+    video_id: str | None = Query(None, pattern=r"^[a-f0-9]{32}$"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(30, ge=1, le=100),
+    db: Session = Depends(get_db, scope="function"),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    if video_id:
+        ready_video(db, video_id)
+    return search_content(db, settings, q, video_id=video_id, page=page, page_size=page_size)

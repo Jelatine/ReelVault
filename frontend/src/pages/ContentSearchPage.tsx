@@ -32,7 +32,7 @@ export default function ContentSearchPage() {
   }
   return <Stack>
     <Title order={2}>{tr('内容搜索')}</Title>
-    <Text c="dimmed" size="sm">{tr('搜索已添加或转写的字幕，点击时间点播放对应句子。不同词语须出现在同一字幕片段。')}</Text>
+    <Text c="dimmed" size="sm">{tr('搜索已添加的字幕，点击时间点播放对应句子。不同词语须出现在同一字幕片段。')}</Text>
     {video && <Group><Text size="sm">{tr('仅搜索此视频')}</Text><Button size="xs" variant="subtle" onClick={() => { const next = new URLSearchParams(params); next.delete('video_id'); next.delete('page'); setParams(next) }}>{tr('搜索全部视频')}</Button></Group>}
     <form onSubmit={event => { event.preventDefault(); update(draft) }}><Group align="end" wrap="nowrap">
       <TextInput aria-label={tr('搜索字幕内容')} label={tr('搜索字幕内容')} value={draft} onChange={e => setDraft(e.currentTarget.value)} maxLength={512} style={{ flex: 1, minWidth: 0 }} />
@@ -49,7 +49,7 @@ export default function ContentSearchPage() {
         <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{hit.text}</Text>
         <Text size="xs" c="dimmed">{hit.label} · {formatDuration(hit.start, true)}–{formatDuration(hit.end, true)}</Text>
       </Stack></Paper>)}
-      {query.data.total === 0 && <Text c="dimmed">{tr('没有匹配字幕。可在视频详情中转写语音或添加字幕。')}</Text>}
+      {query.data.total === 0 && <Text c="dimmed">{tr('没有匹配字幕。可在视频详情中添加字幕。')}</Text>}
       {query.data.total > query.data.page_size && <Pagination value={page} total={Math.ceil(query.data.total / query.data.page_size)} onChange={p => update(q, p)} />}
     </>}
   </Stack>

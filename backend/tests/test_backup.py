@@ -35,7 +35,6 @@ def test_online_export_offline_restore(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    settings.github_token = 'token-${literal}-"quoted"\nline'
     settings.trash_retention_days = 17
     with TestClient(create_app(settings), headers={"X-Requested-With": "ReelVault"}) as client:
         assert client.post("/api/system/backup").status_code == 401
@@ -79,12 +78,12 @@ def test_online_export_offline_restore(
         archive.write_bytes(response.content)
         with zipfile.ZipFile(io.BytesIO(response.content)) as z:
             assert set(z.namelist()) == {"reelvault.db", "config.json", "manifest.json"}
-            assert json.loads(z.read("config.json"))["github_token"] == settings.github_token
+            assert "github_token" not in json.loads(z.read("config.json"))
             assert json.loads(z.read("manifest.json"))["media_included"] is False
         with pytest.raises(BackupError, match="正在使用"):
             restore_backup(archive, settings, replace=True)
 
-    target = Settings(data_dir=tmp_path / "target", update_check=False)
+    target = Settings(data_dir=tmp_path / "target")
     target.ensure_dirs()
     for name in ("library", "derived", "exports", "assets"):
         shutil.copytree(settings.data_dir / name, target.data_dir / name, dirs_exist_ok=True)
@@ -95,7 +94,6 @@ def test_online_export_offline_restore(
     monkeypatch.setenv("REELVAULT_CONFIG_FILE", result["config_file"])
     restored = Settings(_env_file=None)
     assert restored.data_dir == target.data_dir
-    assert restored.github_token == settings.github_token
     assert restored.trash_retention_days == 17
     monkeypatch.setenv("REELVAULT_TRASH_RETENTION_DAYS", "9")
     assert Settings(_env_file=None).trash_retention_days == 9

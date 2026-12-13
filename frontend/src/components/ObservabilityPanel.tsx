@@ -33,7 +33,7 @@ export default function ObservabilityPanel() {
   })
   return <Paper id="observability" withBorder p="md"><Stack>
     <Title order={4}>{tr('审计与指标')}</Title>
-    <Text size="sm">{tr('记录登录、视频删除和升级结果。密码、验证码、会话及采集令牌不会写入审计记录。')}</Text>
+    <Text size="sm">{tr('记录登录、视频删除。密码、验证码、会话及采集令牌不会写入审计记录。')}</Text>
     {query.error && <Alert color="red">{errorText(query.error)}</Alert>}
     <Select label={tr('审计事件')} placeholder={tr('全部事件')} clearable searchable value={event}
       data={Object.entries(names).map(([value, label]) => ({ value, label }))}

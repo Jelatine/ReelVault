@@ -3,9 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import os
 import shutil
-import signal
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -19,7 +17,6 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import __version__, webdav
 from .api import (
-    ai,
     assets,
     auto_groups,
     bookmarks,
@@ -31,13 +28,11 @@ from .api import (
     hls,
     images,
     jobs,
-    links,
     local_play,
     locations,
     luts,
     media_probe,
     observability,
-    original_cache,
     playback,
     playback_cache,
     scenes,
@@ -47,10 +42,8 @@ from .api import (
     subtitles,
     system,
     tags,
-    transcription,
     two_factor,
     videos,
-    visual_search,
 )
 from .api import auth as auth_api
 from .auth import LoginLimiter, hash_password
@@ -71,11 +64,10 @@ from .media.ffmpeg import ffmpeg_version
 from .media.timing import log_timing_backend
 from .media_server import MediaServer
 from .migrate import upgrade
-from .models import AuditEvent, HlsPackage, RuntimeSetting, Upload, User, Video
-from .observability import audit, prune_audit
+from .models import HlsPackage, RuntimeSetting, Upload, User, Video
+from .observability import prune_audit
 from .playback_cache import HEVC_PATH
 from .playback_metrics import PlaybackMetrics
-from .updates import Updater
 
 log = logging.getLogger("reelvault")
 
@@ -160,23 +152,6 @@ def cleanup_stale_uploads(app: FastAPI, settings: Settings, max_age_days: int = 
             settings.derived_dir / p.video_id / "hls" / p.generation
             for p in db.scalars(select(HlsPackage))
         }
-    from .models import VideoVectorIndex
-    from .visual_search import directory as vision_directory
-
-    with app.state.sessionmaker() as db:
-        vision_keep = set()
-        for index in db.scalars(select(VideoVectorIndex)):
-            with contextlib.suppress(ValueError):
-                vision_keep.add(vision_directory(settings, index))
-    for frames in settings.derived_dir.glob("*/vision/*"):
-        if (
-            frames not in vision_keep
-            and len(frames.name) == 32
-            and all(c in "0123456789abcdef" for c in frames.name)
-        ):
-            shutil.rmtree(frames, ignore_errors=True)
-    for query in settings.tmp_dir.glob("vision-query-*"):
-        shutil.rmtree(query, ignore_errors=True)
     for directory in settings.derived_dir.glob("*/hls/*"):
         if directory not in keep:
             shutil.rmtree(directory, ignore_errors=True)
@@ -220,9 +195,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             upgrade(engine)
             app.state.engine = engine
             app.state.sessionmaker = make_sessionmaker(engine)
-            from .object_library import initialize as initialize_objects
-
-            await initialize_objects(settings, app.state.sessionmaker)
             with app.state.sessionmaker() as db:
                 await backfill_subtitles(db, settings)
             with app.state.sessionmaker() as db:
@@ -247,15 +219,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     validated = Settings(**saved_locations.value)
                     settings.storage_locations = validated.storage_locations
                     settings.storage_default = validated.storage_default
-                saved_links = db.get(RuntimeSetting, "link_import")
-                if saved_links:
-                    validated = Settings(**saved_links.value)
-                    for key in (
-                        "link_import_enabled",
-                        "link_import_max_mb",
-                        "link_import_timeout_minutes",
-                    ):
-                        setattr(settings, key, getattr(validated, key))
                 saved_webdav = db.get(RuntimeSetting, "webdav")
                 if saved_webdav:
                     validated = Settings(**saved_webdav.value)
@@ -280,65 +243,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             maintenance = asyncio.create_task(maintain(settings, app.state.sessionmaker))
             verification = asyncio.create_task(manager.encoding.verify())
 
-            def request_restart() -> None:
-                # Stop uvicorn through its own flag: after a SIGTERM newer uvicorn re-raises
-                # the signal, and systemd treats death-by-SIGTERM as a clean stop (no restart).
-                # __main__ then exits with RESTART_EXIT_CODE so the service manager restarts us.
-                app.state.restart_requested = True
-                server = getattr(app.state, "server", None)
-                if server is not None:
-                    server.should_exit = True
-                else:
-                    os.kill(os.getpid(), signal.SIGTERM)
-
-            def upgrade_audit(event: str, actor: str, peer: str, details: dict[str, Any]) -> None:
-                with app.state.sessionmaker() as db:
-                    audit(
-                        db,
-                        settings,
-                        event,
-                        actor=actor,
-                        peer=peer,
-                        target=details.get("to_version"),
-                        details=details,
-                    )
-                    db.commit()
-
-            updater = Updater(
-                settings,
-                busy=lambda: len(manager.running) + manager.pending_count(include_paused=True),
-                request_restart=request_restart,
-                audit_event=upgrade_audit,
-            )
-            app.state.updater = updater
-            updater.start()
             with app.state.sessionmaker() as db:
                 prune_audit(db, settings)
-                applied = db.scalar(
-                    select(AuditEvent)
-                    .where(AuditEvent.event == "upgrade_applied")
-                    .order_by(AuditEvent.id.desc())
-                    .limit(1)
-                )
-                if applied and applied.details.get("to_version") == __version__:
-                    confirmed = db.scalar(
-                        select(AuditEvent.id)
-                        .where(
-                            AuditEvent.event == "upgrade_restarted",
-                            AuditEvent.details["applied_event_id"].as_integer() == applied.id,
-                        )
-                        .limit(1)
-                    )
-                    if confirmed is None:
-                        audit(
-                            db,
-                            settings,
-                            "upgrade_restarted",
-                            actor=applied.actor,
-                            peer=applied.peer,
-                            target=__version__,
-                            details={"applied_event_id": applied.id, "to_version": __version__},
-                        )
                 db.commit()
             log_timing_backend()
             log.info("ReelVault %s ready, data dir %s", __version__, settings.data_dir)
@@ -353,15 +259,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await maintenance
                 with contextlib.suppress(asyncio.CancelledError):
                     await verification
-                await updater.stop()
                 await manager.stop()
                 engine.dispose()
 
-    app = FastAPI(title="ReelVault", version=__version__, lifespan=lifespan)
+    app = FastAPI(
+        title="ReelVault", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None
+    )
     install_error_handlers(app)
     app.state.settings = settings
     app.state.media_server = MediaServer()
-    app.state.restart_requested = False
     app.state.totp_limiter = LoginLimiter(5, 15 * 60)
     app.state.login_limiter = LoginLimiter(
         settings.login_max_failures, settings.login_lock_minutes * 60
@@ -374,7 +280,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         webdav.settings_router,
         auth_api.router,
         two_factor.router,
-        links.router,
         observability.router,
         assets.router,
         auto_groups.router,
@@ -383,15 +288,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         luts.router,
         media_probe.router,
         subtitles.router,
-        transcription.router,
-        visual_search.router,
-        ai.router,
         collections.router,
         dashboard.router,
         duplicates.router,
         history.router,
         hls.router,
-        original_cache.router,
         playback_cache.router,
         playback.router,
         scenes.router,
@@ -420,7 +321,7 @@ def mount_spa(app: FastAPI, root: Path) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:
-        if path.startswith("api/"):
+        if path.startswith("api/") or path.rstrip("/") in {"docs", "redoc"}:
             raise HTTPException(404)
         candidate = (root / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(root):

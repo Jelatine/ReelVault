@@ -8,7 +8,6 @@ import { jobNotificationObserver } from './system-notifications'
 
 const operationLabels = (): Record<string, string> => ({
   ingest: tr("处理新视频"),
-  link_import: tr('链接导入'),
   scenes: tr("场景检测"),
   analysis: tr("黑边与静音检测"),
   integrity: tr("完整解码检查"),
@@ -17,10 +16,6 @@ const operationLabels = (): Record<string, string> => ({
   playable: tr('生成兼容播放缓存'),
   sprite: tr('重新生成缩略图'),
   probe: tr('补全媒体信息'),
-  original_cache: tr('下载原视频本地副本'),
-  transcribe: tr('转写语音'),
-  vision_index: tr('生成画面索引'),
-  ai_analyze: tr('AI 分析'),
   hls: tr("生成 HLS 清晰度"),
   adjust: tr("画面调整"),
   effect: tr("片段效果"),
@@ -59,9 +54,6 @@ export function useJobEvents(session: string | null, username: string) {
     const es = new EventSource('/api/jobs/events')
     es.addEventListener('job', (ev) => {
       const job = JSON.parse((ev as MessageEvent).data) as Job
-      if (job.kind === 'transcribe') qc.invalidateQueries({ queryKey: ['transcription'] })
-      if (job.kind === 'vision_index') qc.invalidateQueries({ queryKey: ['visual-index'] })
-      if (job.kind === 'ai_analyze') qc.invalidateQueries({ queryKey: ['ai-analysis'] })
       notify(job, jobLabel(job))
       qc.setQueryData<Job[]>(['jobs'], (old) => {
         if (!old) return old
@@ -84,11 +76,6 @@ export function useJobEvents(session: string | null, username: string) {
         qc.invalidateQueries({ queryKey: ['playback-cache'] })
         qc.invalidateQueries({ queryKey: ['subtitles'] })
         qc.invalidateQueries({ queryKey: ['content-search'] })
-        qc.invalidateQueries({ queryKey: ['visual-index'] })
-        qc.invalidateQueries({ queryKey: ['visual-search'] })
-        qc.invalidateQueries({ queryKey: ['ai-analysis'] })
-        qc.invalidateQueries({ queryKey: ['ai-faces'] })
-        qc.invalidateQueries({ queryKey: ['ai-face-groups'] })
         qc.invalidateQueries({ queryKey: ['hls-settings'] })
         qc.invalidateQueries({ queryKey: ['folders'] })
         qc.invalidateQueries({ queryKey: ['dashboard'] })

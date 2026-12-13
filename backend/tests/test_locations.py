@@ -269,9 +269,7 @@ def test_backup_restores_external_identity_at_new_mount_and_rejects_offline(
     moved = tmp_path / "restored-mount"
     root.rename(moved)
     entry = settings.storage_locations[key].model_copy(update={"path": moved})
-    target = Settings(
-        data_dir=tmp_path / "restored-data", update_check=False, storage_locations={key: entry}
-    )
+    target = Settings(data_dir=tmp_path / "restored-data", storage_locations={key: entry})
     restore_backup(archive, target)
     engine = make_engine(target.db_path)
     try:
@@ -286,9 +284,7 @@ def test_backup_restores_external_identity_at_new_mount_and_rejects_offline(
     finally:
         engine.dispose()
     moved.rename(tmp_path / "offline-backup-drive")
-    missing_target = Settings(
-        data_dir=tmp_path / "missing-target", update_check=False, storage_locations={key: entry}
-    )
+    missing_target = Settings(data_dir=tmp_path / "missing-target", storage_locations={key: entry})
     with pytest.raises(BackupError, match="缺少"):
         restore_backup(archive, missing_target)
     assert not missing_target.db_path.exists()

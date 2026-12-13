@@ -1,7 +1,7 @@
 [Unit]
 Description=ReelVault video server
-After=network-online.target reelvault-service-sync.path
-Wants=network-online.target reelvault-service-sync.path
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
@@ -18,7 +18,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=read-only
-ReadWritePaths=/var/lib/reelvault /var/lib/reelvault-service-sync/requests
+ReadWritePaths=/var/lib/reelvault
 
 [Install]
 WantedBy=multi-user.target

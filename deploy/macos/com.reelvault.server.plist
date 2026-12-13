@@ -10,6 +10,7 @@
   <array>
     <string>__UV__</string>
     <string>run</string>
+    <string>--offline</string>
     <string>--frozen</string>
     <string>--no-dev</string>
     <string>--project</string>

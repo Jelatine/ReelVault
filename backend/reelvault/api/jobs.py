@@ -31,7 +31,7 @@ router = APIRouter(prefix="/api", tags=["jobs"], dependencies=[Depends(require_a
 
 
 class OutputOptions(BaseModel):
-    storage_id: str | None = Field(default=None, pattern=r"^(local|s3|[a-f0-9]{32})$")
+    storage_id: str | None = Field(default=None, pattern=r"^(local|[a-f0-9]{32})$")
     mode: Literal["new", "replace"] = "new"
     title: str | None = Field(None, max_length=255)
 
@@ -411,46 +411,6 @@ async def retry_job(
             if old.kind == "ingest":
                 video.status, video.error = "processing", None
         params = copy.deepcopy(old.params)
-        if old.kind == "ai_analyze":
-            from ..ai import AiParams
-            from .ai import active as ai_active
-            from .ai import submission as ai_submission
-
-            if ai_active(db, jobs, old.video_ids[0], all_indexes=True):
-                raise APIError(409, "请先结束 AI 分析任务", code="ai_busy")
-            params = ai_submission(
-                db, jobs.settings, old.video_ids[0], AiParams.model_validate(params)
-            )
-        if old.kind == "vision_index":
-            from ..jobs.vision import estimate as vision_estimate
-            from ..vision import VisionParams
-            from ..vision import check_enabled as vision_check_enabled
-            from .scenes import ready_video, signature
-            from .visual_search import active
-
-            vision_check_enabled(jobs.settings)
-            video = ready_video(db, old.video_ids[0])
-            if active(db, jobs, video.id):
-                raise APIError(409, "请先结束画面索引任务", code="vision_index_busy")
-            from .ai import active as ai_active
-
-            if ai_active(db, jobs, video.id):
-                raise APIError(409, "请先结束 AI 分析任务", code="ai_busy")
-            params["signature"] = signature(jobs.settings, video)
-            params["storage_bytes"] = vision_estimate(
-                video.duration, VisionParams.model_validate(params), jobs.settings.vision_max_frames
-            )
-        if old.kind == "transcribe":
-            from ..transcription import check_enabled, estimate
-            from .scenes import ready_video, signature
-            from .transcription import active
-
-            video = ready_video(db, old.video_ids[0])
-            check_enabled(jobs.settings, video)
-            if active(db, jobs, video.id):
-                raise APIError(409, "请先结束语音转写任务", code="transcription_busy")
-            params["signature"] = signature(jobs.settings, video)
-            params["storage_bytes"] = estimate(video)
         if old.kind == "playable":
             from ..playback_cache import cached_path, estimate, needs_copy
             from .playback_cache import active
@@ -467,20 +427,6 @@ async def retry_job(
                 )
             params["signature"] = signature(jobs.settings, video)
             params["storage_bytes"] = estimate(video)
-        if old.kind == "link_import":
-            from ..link_download import downloader_command
-            from ..storage import MIB
-
-            if not jobs.settings.link_import_enabled:
-                raise APIError(403, "链接导入尚未启用", code="link_import_disabled")
-            if not downloader_command(jobs.settings):
-                raise APIError(409, "未安装 yt-dlp，无法导入链接", code="link_import_unavailable")
-            params["limit_bytes"] = min(
-                params["limit_bytes"], jobs.settings.link_import_max_mb * MIB
-            )
-            params["timeout_minutes"] = min(
-                params["timeout_minutes"], jobs.settings.link_import_timeout_minutes
-            )
         for field in ("encoding", "preview_encoding", "playable_encoding", "name"):
             params.pop(field, None)
         if "requested_edit" in params:

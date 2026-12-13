@@ -23,7 +23,6 @@ from ..locations import location_of
 from ..media import ops
 from ..models import Job, RuntimeSetting, Video
 from ..storage import edit_bytes, job_requirements, snapshot, upload_requirements
-from ..updates import UpdateError, Updater
 from .deps import get_jobs, get_settings
 from .jobs import OutputOptions
 
@@ -207,32 +206,6 @@ def configure_import_watch(
     return importer.status()
 
 
-def get_updater(request: Request) -> Updater:
-    updater: Updater = request.app.state.updater
-    return updater
-
-
-@router.get("/api/system/update", dependencies=[Depends(require_auth)])
-def update_status(updater: Updater = Depends(get_updater)) -> dict[str, Any]:
-    return updater.status()
-
-
-@router.post("/api/system/update/check", dependencies=[Depends(require_auth)])
-async def update_check(updater: Updater = Depends(get_updater)) -> dict[str, Any]:
-    return await updater.check()
-
-
-@router.post("/api/system/update/apply", dependencies=[Depends(require_auth)])
-async def update_apply(request: Request, updater: Updater = Depends(get_updater)) -> dict[str, Any]:
-    try:
-        await updater.start_upgrade(
-            actor=request.state.auth.username, peer=request.client.host if request.client else ""
-        )
-    except UpdateError as e:
-        raise APIError(status.HTTP_409_CONFLICT, str(e), code="upgrade_conflict") from e
-    return updater.status()
-
-
 class StoragePreference(BaseModel):
     warning_mb: int = Field(1024, ge=0, le=1048576, strict=True)
     warning_percent: int = Field(5, ge=0, le=100, strict=True)
@@ -271,7 +244,7 @@ class StorageEstimate(BaseModel):
     video_ids: list[str] = Field(default_factory=list, max_length=1000)
     edit: ops.EditParams | None = None
     batch: bool = False
-    storage_id: str | None = Field(default=None, pattern=r"^(local|s3|[a-f0-9]{32})$")
+    storage_id: str | None = Field(default=None, pattern=r"^(local|[a-f0-9]{32})$")
     output: OutputOptions = OutputOptions()
 
 

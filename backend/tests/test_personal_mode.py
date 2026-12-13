@@ -83,7 +83,7 @@ def test_legacy_sharing_removed_on_upgrade_and_backup_restore(settings, tmp_path
     upgrade(engine)
     assert_personal_database(engine)
     engine.dispose()
-    target = Settings(data_dir=tmp_path / "restored-personal", update_check=False)
+    target = Settings(data_dir=tmp_path / "restored-personal")
     target.ensure_dirs()
     (target.library_dir / media.name).write_bytes(media.read_bytes())
     restore_backup(archive, target)

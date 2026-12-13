@@ -1,5 +1,9 @@
 # ReelVault
 
+本分支仅使用本地媒体和随应用打包的资源。已移除在线更新、链接导入、视觉与语音模型、对象存储。字幕搜索仍支持本地字幕。旧库如有仅存于远端的原片，请在切换前用旧版本导出到本地并备份数据库。本版本不会下载或删除远端文件。
+
+离线运行需预先安装 Python、uv、Node.js、FFmpeg 和 ffprobe。已有依赖时运行 `make build`，再运行 `cd backend && uv run --offline --frozen reelvault`。离线安装需预备与锁文件和平台匹配的 npm 和 uv 缓存。Docker 镜像构建及云端 CI 使用独立的构建环境。
+
 个人自托管的视频库：在线播放、后台编辑、视频文件管理。基于 FastAPI + ffmpeg + React，单进程单端口，可直接部署在 Ubuntu，也可用 Docker 运行。
 
 
@@ -80,10 +84,12 @@
 
 ### Docker
 
+请预先导入本分支构建的 `reelvault:dev` 镜像。启用 HTTPS 还需预先导入 `caddy:2`。
+
 ```bash
-docker run -d --name reelvault --restart unless-stopped \
+docker run --pull=never -d --name reelvault --restart unless-stopped \
   -p 34123:34123 -v $PWD/data:/data \
-  ghcr.io/jelatine/reelvault:latest
+  reelvault:dev
 ```
 
 或使用仓库中的 `docker-compose.yml`：
@@ -107,7 +113,7 @@ REELVAULT_SECURE_COOKIES=true
 docker compose --profile https up -d
 ```
 
-然后访问 `https://192.168.1.10`（改了端口则加上 `:8443`）。公网域名会自动申请 Let's Encrypt 证书，需要从公网能访问该端口。局域网 IP、`localhost`、`.local` 等地址使用 Caddy 本地 CA 签发的证书，各设备信任一次根证书后即不再提示：
+然后访问 `https://192.168.1.10`（改了端口则加上 `:8443`）。所有地址使用 Caddy 本地 CA 签发的证书，各设备信任一次根证书后即不再提示：
 
 ```bash
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./reelvault-root.crt
@@ -137,16 +143,14 @@ v0.3.0 起默认端口由 8080 改为 34123。从旧版本升级的 Docker 部�
 
 ### Ubuntu (22.04 / 24.04)
 
-从 [Releases](https://github.com/Jelatine/ReelVault/releases) 下载发布包：
+请预装 ffmpeg、ffprobe、Python 和 uv，预先准备 /opt/reelvault/.uv-cache 依赖缓存。在本地发布包目录运行：
 
 ```bash
-VERSION=0.2.6
-curl -LO https://github.com/Jelatine/ReelVault/releases/download/v$VERSION/reelvault-$VERSION.tar.gz
-tar xzf reelvault-$VERSION.tar.gz && cd reelvault-$VERSION
+
 sudo ./deploy/install.sh
 ```
 
-安装脚本会安装 ffmpeg 与 [uv](https://github.com/astral-sh/uv)，创建 `reelvault` 系统用户，把程序装到 `/opt/reelvault`，数据放在 `/var/lib/reelvault`，并注册 systemd 服务。再次运行同一脚本即可升级（配置与数据保留）。
+安装脚本创建 `reelvault` 系统用户，把程序装到 `/opt/reelvault`，数据放在 `/var/lib/reelvault`，并注册 systemd 服务。再次运行同一脚本即可升级（配置与数据保留）。
 
 ```bash
 sudo systemctl status reelvault
@@ -171,7 +175,6 @@ uv 会自动下载项目所需的 Python 3.12，无需单独安装 Python。
 **2. 获取源码并编译**
 
 ```bash
-git clone https://github.com/Jelatine/ReelVault.git
 cd ReelVault
 make install   # 安装后端 (uv) 与前端 (npm) 依赖
 make build     # 构建前端，输出到 backend/reelvault/static
@@ -181,7 +184,7 @@ make build     # 构建前端，输出到 backend/reelvault/static
 
 ```bash
 cd backend
-REELVAULT_DATA_DIR=~/ReelVault uv run reelvault
+REELVAULT_DATA_DIR=~/ReelVault uv run --offline reelvault
 ```
 
 打开 <http://localhost:34123>，首次访问创建管理员账号。同一局域网内的手机、平板可通过 `http://<Mac 的 IP>:34123` 访问（首次运行时 macOS 可能弹出防火墙提示，选择「允许」）。
@@ -197,7 +200,6 @@ tail -f ~/ReelVault/reelvault.log            # 查看日志
 ./deploy/macos/install-launchd.sh --uninstall  # 卸载
 ```
 
-**升级**：`git pull && make install && make build`，然后重启服务（再次运行 `install-launchd.sh` 即可）。
 
 > 也可以在 Docker Desktop 中直接使用上面的 Docker 方式运行，镜像同时提供 arm64 与 amd64。
 
@@ -218,14 +220,14 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools -e --interactive
 
 在 Visual Studio 安装器中勾选「使用 C++ 的桌面开发」（含 MSVC 和 Windows SDK）。重新打开 PowerShell，运行 `cargo --version` 和 `rustc --version` 确认工具可用。首次启动时 uv 自动编译并缓存 Rust 时间戳解析器。启动脚本会先试运行解析器，失败时显示修复步骤并停止启动。HTTP 服务仍由 Python 提供，日志出现 `Rust timing parser enabled` 表示加速已启用。
 
-**2. 获取程序**：从 [Releases](https://github.com/Jelatine/ReelVault/releases) 下载 `reelvault-<版本>.tar.gz`（已包含构建好的前端，无需 Node.js）并解压。启动脚本从 v0.3.1 之后的版本开始包含在发布包中：
+**2. 获取程序**：使用本分支打包的 `reelvault-<版本>.tar.gz`（已包含构建好的前端，无需 Node.js）并解压。启动脚本从 v0.3.1 之后的版本开始包含在发布包中：
 
 ```powershell
 tar -xzf reelvault-<版本>.tar.gz
 cd reelvault-<版本>
 ```
 
-也可使用源码：`git clone` 后在 `frontend` 目录执行 `npm ci; npm run build`。
+也可使用源码：`git clone` 后在 `frontend` 目录执行 `npm ci --offline --no-audit; npm run build`。
 
 **3. 运行**
 
@@ -235,7 +237,7 @@ cd reelvault-<版本>
 .\deploy\windows\start.cmd -Uninstall                      # 停止并删除后台任务
 ```
 
-默认数据目录为 `%USERPROFILE%\ReelVault`，端口 34123（`-Port` 修改）。首次运行时 uv 会下载 Python 与依赖；Windows 防火墙询问 python.exe 时允许「专用网络」，局域网设备即可通过 `http://<电脑 IP>:34123` 访问。后台任务日志在数据目录的 `reelvault.log`，崩溃后 5 秒自动重启。其他环境变量写在数据目录的 `reelvault.env` 中，每行一个 `NAME=value`（如 `REELVAULT_WORKERS=1`）。后台任务不继承终端里临时修改的 PATH，若 uv 或 ffmpeg 不在系统 PATH 中，请在该文件中设置 `REELVAULT_UV`、`REELVAULT_FFMPEG`、`REELVAULT_FFPROBE` 为完整路径。
+默认数据目录为 `%USERPROFILE%\ReelVault`，端口 34123（`-Port` 修改）。启动前须准备 Python、uv 依赖缓存和 Rust 编译缓存；Windows 防火墙询问 python.exe 时允许「专用网络」，局域网设备即可通过 `http://<电脑 IP>:34123` 访问。后台任务日志在数据目录的 `reelvault.log`，崩溃后 5 秒自动重启。其他环境变量写在数据目录的 `reelvault.env` 中，每行一个 `NAME=value`（如 `REELVAULT_WORKERS=1`）。后台任务不继承终端里临时修改的 PATH，若 uv 或 ffmpeg 不在系统 PATH 中，请在该文件中设置 `REELVAULT_UV`、`REELVAULT_FFMPEG`、`REELVAULT_FFPROBE` 为完整路径。
 
 **Defender 排除**：实时防护会逐个扫描写入的大视频文件，明显拖慢编辑保存。可在管理员 PowerShell 中排除数据目录（只排除你信任的目录）：
 
@@ -243,29 +245,6 @@ cd reelvault-<版本>
 Add-MpPreference -ExclusionPath D:\ReelVault
 ```
 
-**升级**：下载新版本发布包解压后，执行 `-Uninstall` 停止旧版本，再在新目录用同一 `-DataDir` 运行或 `-Install`。启动脚本默认关闭在线一键升级（该流程只在 Ubuntu 上验证），可在 `reelvault.env` 中设置 `REELVAULT_ALLOW_SELF_UPDATE=true` 自行启用。HTTPS／HTTP/2 可在前面加 Windows 版 [Caddy](https://caddyserver.com/docs/install#windows)，配置参考 [`deploy/Caddyfile`](deploy/Caddyfile)，将 `reverse_proxy` 改为 `127.0.0.1:34123`。
-
-## 版本检查与升级
-
-ReelVault 会定期（默认每 12 小时）检查 [GitHub Releases](https://github.com/Jelatine/ReelVault/releases) 上的最新版本。有新版本时，页面右上角会出现提示，在「设置 → 版本与更新」中可以查看发布说明并升级：
-
-| 部署方式 | 升级方式 |
-| --- | --- |
-| Ubuntu 安装包（`install.sh`） | **一键升级**：自动下载安装包、校验 SHA256、替换程序、安装依赖、同步 systemd 服务配置，然后自动重启。失败时回滚程序与服务配置；回滚未确认会提示检查。有任务正在运行时不允许升级 |
-| Docker | 页面给出 `docker compose pull && docker compose up -d` 等命令 |
-| 源码运行（含 macOS） | 页面给出 `git pull && make install && make build` 等步骤 |
-
-一键升级依赖 systemd 的 `Restart=on-failure`（安装脚本已配置）：升级完成后程序以退出码 75 退出，由 systemd 拉起新版本。数据库迁移会在新版本启动时自动执行。
-
-Ubuntu 的新版安装脚本会安装 root 所有的 `reelvault-service-sync.path` 和受限辅助服务，并启用 `REELVAULT_SYSTEMD_SYNC=true`。原有安装需从新版安装包运行一次 `sudo ./deploy/install.sh`，以安装辅助服务；之后的在线升级自动同步发布包中的 `deploy/reelvault.service` 并执行 daemon-reload。标准 systemd 安装会自动检查辅助服务是否可用，缺少时显示安装说明。
-
-辅助程序由 `/usr/bin/python3 -I` 从 `/usr/local/libexec` 启动，仅接受固定 ReelVault 账号、启动命令、配置路径与可写目录，保留主服务的 `NoNewPrivileges` 等保护。程序和依赖安装成功后才提交服务配置，重载/确认失败会恢复原配置；root 保存的事务备份可处理确认响应丢失，其他操作已修改主服务文件时拒绝覆盖并提示检查。环境文件与自定义 `reelvault.service.d/` drop-in 不会被在线升级改写。新的账号、启动路径、额外可写目录或尚未支持的指令需要管理员运行新版安装脚本；辅助程序自身也只由安装脚本更新。主服务文件的自定义修改应放入 drop-in。相关日志可用 `journalctl -u reelvault-service-sync.service` 查看。
-
-同步目前针对标准 `/opt/reelvault` Ubuntu 安装；源码、Docker 和 macOS 升级沿用各自方式。显式设置 `REELVAULT_SYSTEMD_SYNC=false` 可选择只升级程序，此时需自行同步 systemd 配置。
-
-Ubuntu 22.04/24.04 的安装与升级已在 [GitHub 托管虚拟机验证](https://github.com/Jelatine/ReelVault/actions/runs/37580047332)：实际安装与重复安装、在主服务权限限制下在线升级并自动重启、依赖/摘要/配置确认失败回滚，以及环境文件、drop-in、元数据和媒体保留。
-
-不希望服务器访问 GitHub 时，设置 `REELVAULT_UPDATE_CHECK=false` 关闭自动检查；`REELVAULT_ALLOW_SELF_UPDATE=false` 只保留检查、禁用一键升级。
 
 ## 配置
 
@@ -277,7 +256,7 @@ Ubuntu 22.04/24.04 的安装与升级已在 [GitHub 托管虚拟机验证](https
 | `REELVAULT_HOST` / `REELVAULT_PORT` | `0.0.0.0` / `34123` | 监听地址 |
 | `REELVAULT_ADMIN_USER` / `REELVAULT_ADMIN_PASSWORD` | 空 | 预置管理员账号（仅在尚无账号时生效） |
 | `REELVAULT_WORKERS` | `2` | 任务并发数，1–32；网页保存的设置优先 |
-| `REELVAULT_JOB_NICE` | `10` | 任务子进程（ffmpeg、转写、下载）的 CPU 优先级降级值，0–19，`0` 关闭；Windows 原生运行时使用「低于正常」优先级 |
+| `REELVAULT_JOB_NICE` | `10` | 任务子进程（ffmpeg）的 CPU 优先级降级值，0–19，`0` 关闭；Windows 原生运行时使用「低于正常」优先级 |
 | `REELVAULT_PREBUILD_TIMING` | `false` | 入库后的低优先级完整性检查通过时预建帧索引。会额外扫描视频，适合常剪辑的素材库。达到 65,536 帧时，除 JSON 外还会生成每帧约 8 字节的窗口缓存。 |
 | `REELVAULT_INTEGRITY_CHECK` | `true` | 入库后以最低优先级完整解码一次（`-v error -f null -`）并记录解码错误；`false` 关闭，仍可在详情页手动检查 |
 | `REELVAULT_DEINTERLACE_MODE` | `frame` | 隔行源重编码时的去隔行方式：`frame` 每帧输出一帧（保持帧率）；`field` 每场输出一帧（`bwdif=send_field`，帧率翻倍，动作更流畅，文件更大），合并、转场、片段效果、HLS 与最高帧率限制随之使用翻倍后的帧率 |
@@ -298,14 +277,6 @@ Ubuntu 22.04/24.04 的安装与升级已在 [GitHub 托管虚拟机验证](https
 | `REELVAULT_ENCODER` | `auto` | 初始编码器：`software` / `auto` / `videotoolbox` / `qsv` / `vaapi` / `nvenc`；设置页保存的选择优先，重启后保留 |
 | `REELVAULT_VAAPI_DEVICE` | `/dev/dri/renderD128` | VAAPI 渲染设备路径 |
 | `REELVAULT_AUDIO_UPLOAD_MAX_MB` | `128` | 单个音频素材的上传上限（MiB） |
-| `REELVAULT_UPDATE_CHECK` | `true` | 是否定期检查新版本 |
-| `REELVAULT_SYSTEMD_SYNC` | 自动检测标准 systemd 安装；Ubuntu 安装脚本设为 `true` | 在线升级同步受限的 systemd 服务配置；首次需安装辅助服务 |
-| `REELVAULT_UPDATE_CHECK_INTERVAL_HOURS` | `12` | 检查间隔 |
-| `REELVAULT_UPDATE_INCLUDE_PRERELEASES` | `false` | 是否提示预发布版本（如 `-rc`） |
-| `REELVAULT_ALLOW_SELF_UPDATE` | `true` | 是否允许在页面中一键升级（仅 Ubuntu 安装包部署） |
-| `REELVAULT_GITHUB_TOKEN` | 空 | 可选，提高 GitHub API 调用限额 |
-| `REELVAULT_UPDATE_REPO` / `REELVAULT_UPDATE_API_URL` | `Jelatine/ReelVault` / `https://api.github.com` | 版本来源（可指向 fork、镜像或 GitHub Enterprise） |
-| `REELVAULT_INSTALL_MODE` | `auto` | 部署方式（`package`/`docker`/`source`），默认自动识别 |
 
 ### 硬件编码
 
@@ -487,13 +458,13 @@ API 错误保留原有 HTTP 状态与 `detail`，另外返回稳定的 `code` �
 
 PR 和推送到 main 或 refactor 分支时，按变更路径运行只读检查。后端覆盖 Python、FFmpeg 和 Rust 扩展，前端覆盖类型、翻译、单测与构建。推送标签不会自动发布版本、上传镜像或清理测试镜像。可在本地执行 `make package` 生成 Ubuntu 安装包和校验文件，执行 `make docker` 构建本地镜像。
 
-工作流进入默认分支后，使用 Actions 的 **Manual release**。选择 main，保留 `publish=false` 可演练打包、应用和视觉服务双架构镜像、集成与回滚检查，临时产物保留 3 天。正式发布时选择已合入 main 的版本标签并勾选 `publish`。标签须对应后端两处版本号，例如 `v0.3.2` 或 `v0.3.2-rc.1`。
+工作流进入默认分支后，使用 Actions 的 **Manual release**。选择 main，保留 `publish=false` 可演练打包、应用双架构镜像和集成检查，临时产物保留 3 天。正式发布时选择已合入 main 的版本标签并勾选 `publish`。标签须对应后端两处版本号，例如 `v0.3.2` 或 `v0.3.2-rc.1`。
 
-仅发布作业拥有仓库和镜像写权限。它在 `release` 环境中复核校验和，推送经过验证的 OCI 镜像并创建含安装包及 SHA256 文件的 Release。稳定版再更新次版本和 latest 标签，预发布版只推送完整版本号。回滚时可将容器固定到上一稳定版本号，安装包部署的升级失败回滚由临时 Ubuntu 虚拟机测试。
+仅发布作业拥有仓库和镜像写权限。它在 `release` 环境中复核校验和，推送经过验证的 OCI 镜像并创建含安装包及 SHA256 文件的 Release。稳定版再更新次版本和 latest 标签，预发布版只推送完整版本号。回滚时可将容器固定到上一稳定版本号，
 
 ## 集成测试与性能复测
 
-在 Actions 的 **Integration and compatibility** 中可手动运行完整兼容性测试。工作流进入默认分支后，每周一 03:17 UTC 执行一次。覆盖浏览器编辑与播放、Windows 启动、Ubuntu 安装升级回滚、Docker、S3、Whisper 和视觉服务。测试镜像只在临时运行器本地加载。
+在 Actions 的 **Integration and compatibility** 中可手动运行完整兼容性测试。工作流进入默认分支后，每周一 03:17 UTC 执行一次。覆盖浏览器编辑与播放、Windows 启动、Docker 和 HEVC 播放。测试镜像只在临时运行器本地加载。
 
 **Fixed-machine media benchmarks** 仅从 main 手动运行。固定 Linux 或 macOS 运行器使用 `reelvault-benchmark` 标签，需要 Rust、FFmpeg 和 Python 3.12，原始 JSON 保存 60 天。尚未配置该运行器时，可在开发机执行 `make native-test`，再从 backend 目录依次执行 `.venv/bin/python -m benchmarks.edit_load`、`.venv/bin/python -m benchmarks.trim_cases` 和 `.venv/bin/python -m benchmarks.library_api`。使用独立临时视频库，比较同一台机器、相同 FFmpeg 版本下的结果。
 
@@ -530,7 +501,6 @@ PR 和推送到 main 或 refactor 分支时，按变更路径运行只读检查�
 
 MIT
 
-浏览器端到端测试：先安装后端依赖（`cd backend && uv sync --frozen --extra link-import`），在 `frontend/` 执行 `npm ci`、`npx playwright install chromium`、`npm run build`、`npm run test:e2e`。需要本机 ffmpeg；测试自动启动端口 18089 的临时后端并使用独立数据库，退出后清理。配置遵循 [Playwright webServer](https://playwright.dev/docs/test-webserver)，CI 安装方式见 [Playwright CI](https://playwright.dev/docs/ci)。按需 HEVC 专项运行 `REELVAULT_PLAYABLE_EAGER_MAX_MB=0 npm run test:e2e -- playback-cache.spec.ts`。失败报告位于 `frontend/playwright-report/`，截图与 trace 位于 `frontend/test-results/`。
 
 
 备份与恢复：设置页的「导出数据库与配置」生成 ZIP，包含 SQLite 一致性快照、当前配置和 SHA256 校验清单，支持数据库使用 WAL 时在线导出。实现采用 [SQLite backup API](https://docs.python.org/3/library/sqlite3.html#sqlite3.Connection.backup)。包内包含密码哈希、设备会话记录和配置凭据，请保存在受保护的位置；服务端备份文件权限为 0600。
@@ -551,7 +521,7 @@ REELVAULT_CONFIG_FILE=/path/data/restored-config.json python -m reelvault
 
 恢复会校验 ZIP 内容、摘要、数据库完整性、迁移版本和媒体路径；缺少原视频或播放副本时拒绝应用。支持导入当前程序认识的旧数据库并迁移到当前版本，来自更新程序的未知版本会被拒绝。恢复会清除设备登录会话和未完成上传，将未完成任务标为失败；账号、整理信息与播放记录保留。`restored-config.json` 的库路径改为目标目录，前端目录重新探测；其余配置可通过环境变量或 `.env` 覆盖。Ubuntu 的 `/etc/reelvault/reelvault.env` 中可设置 `REELVAULT_CONFIG_FILE=/var/lib/reelvault/restored-config.json`，Docker 则将该变量设为容器内路径。
 
-一键升级在替换程序前自动备份，启动时若数据库需要迁移也会先备份；恢复替换现有库前会保存安全备份，应用失败会回滚。自动备份位于数据目录的 `backups/`，不会自动删除，请定期复制到其他磁盘并按需清理。恢复命令和运行中的服务使用互斥库锁，恢复前必须停止服务。
+启动时若数据库需要迁移会先备份；恢复替换现有库前会保存安全备份，应用失败会回滚。自动备份位于数据目录的 `backups/`，不会自动删除，请定期复制到其他磁盘并按需清理。恢复命令和运行中的服务使用互斥库锁，恢复前必须停止服务。
 
 
 编辑链从迁移 `0007` 起记录生成参数与源文件版本，合并保留全部输入顺序。替换原视频时，编辑前版本进入回收站并保留上游关系；重新生成可读取仍在回收站中的源文件，不恢复它的库可见性，结果始终另存。源版本已删除或不存在时会说明原因并禁用重新生成。封面写入会保留编辑前视频及使用的封面，封面变化后拒绝按原记录重放。旧版保留下来的成功任务可回填源 ID 与参数，但没有可靠源版本的旧记录只供查看；已清理的旧任务无法补回历史。
@@ -679,9 +649,9 @@ REELVAULT_CONFIG_FILE=/path/data/restored-config.json python -m reelvault
 
 v0.2.7 修复慢磁盘或跨磁盘保存大文件时阻塞服务的问题：输出保存现在由独立进程执行，编码进度最多占 96%，随后显示「保存结果」与实际复制进度，完成发布后才标记成功。暂停/继续/取消同时控制编码及保存进程；取消删除未完成的目标临时文件，原视频保留。长诊断信息不会再使输出读取失败后遗留编码进程；包装程序退出但子进程仍持有管道时，也可取消整个进程组。关闭服务时处理进程启动竞态，避免工作线程重新等待新任务而无法退出。
 
-Windows 的编辑、保存及链接下载任务使用原生 Job Object 管理整个进程树，支持暂停、继续和取消；包装程序退出后仍能控制其子进程。进程先以挂起状态启动，再加入任务对象，避免启动与取消竞态遗留子进程；关闭任务对象或服务退出时回收子进程。媒体路径统一保存为 `/` 分隔，避免 Windows 路径阻止上传后编辑。
+Windows 的编辑和保存任务使用原生 Job Object 管理整个进程树，支持暂停、继续和取消；包装程序退出后仍能控制其子进程。进程先以挂起状态启动，再加入任务对象，避免启动与取消竞态遗留子进程；关闭任务对象或服务退出时回收子进程。媒体路径统一保存为 `/` 分隔，避免 Windows 路径阻止上传后编辑。
 
-v0.2.8 进一步修复重复提交播放缓存／转写任务、命中现有缓存或拒绝请求时滞留数据库写锁的问题。任务预算接口现在在返回或抛错前释放写锁，避免并行任务的进度保存、暂停和取消请求等待 SQLite 超时；任务提交及失败重试也统一保证事务结束。默认两个任务工作槽可同时执行不同视频的任务，可通过 `REELVAULT_WORKERS` 调整；同一视频任务仍串行，已运行的暂停任务保留工作槽。模型服务的单次推理仍串行，等待模型的分析任务可暂停或取消。
+v0.2.8 进一步修复重复提交播放缓存任务、命中现有缓存或拒绝请求时滞留数据库写锁的问题。任务预算接口现在在返回或抛错前释放写锁，避免并行任务的进度保存、暂停和取消请求等待 SQLite 超时；任务提交及失败重试也统一保证事务结束。默认两个任务工作槽可同时执行不同视频的任务，可通过 `REELVAULT_WORKERS` 调整；同一视频任务仍串行，已运行的暂停任务保留工作槽。模型服务的单次推理仍串行，等待模型的分析任务可暂停或取消。
 
 默认可同时运行 **2 个任务**，初始值由 `REELVAULT_WORKERS` 配置（1–32）。网页「设置 → 任务并发」可动态调整并显示数量建议，无需重启；保存到数据库的值在重启后保留，并优先于环境变量。增加并发立即用于排队任务，降低并发不会中断已开始的任务，待占用槽位数低于新上限后再启动排队任务。仅修改环境变量仍需重启，且只在没有网页保存值时生效。不同源视频可并行，涉及同一源视频的任务会串行，避免编辑覆盖；真实回归验证一个任务暂停保存时，另一视频仍能完成压缩。运行中的暂停任务仍占一个执行槽位；并发数也受 CPU、内存、硬盘与硬件编码会话数限制，每个 FFmpeg 自身还会使用多个线程。可先保留默认 2，再按服务器负载调整；增加并发数不会保证单任务更快。磁盘无响应或内核不可中断 I/O 时，系统信号的生效仍取决于操作系统，但文件复制不再堵住 HTTP 服务。
 
@@ -731,29 +701,6 @@ Docker 部署需额外挂载目录，例如将宿主机 `/mnt/archive/reelvault`
 
 完整备份除主数据目录外，还需另行复制每个附加目录的 `library/` 和 `.reelvault-location.json`。元数据 ZIP 包含位置配置与稳定身份 ID，不包含视频原文件。恢复前连接所有硬盘；挂载路径变化时，可用 `REELVAULT_STORAGE_LOCATIONS` JSON 提供相同 ID 的新绝对路径（每项包含 `name` 与 `path`）。恢复会校验身份和原文件，缺盘时拒绝安装数据库，保留现有库。
 
-### S3 兼容对象存储
-
-原视频可保存到 AWS S3、MinIO 等 S3 兼容存储，默认关闭。Ubuntu 安装执行 `sudo env REELVAULT_S3_EXTRA=1 ./deploy/install.sh`，源码部署同步时添加 `--extra s3`；Docker 镜像默认包含该依赖。在环境文件中逐项配置后重启：
-
-```dotenv
-REELVAULT_S3__BUCKET=my-reelvault
-REELVAULT_S3__PREFIX=reelvault
-REELVAULT_S3__ENDPOINT=https://s3.example.com   # AWS 可省略
-REELVAULT_S3__REGION=us-east-1
-REELVAULT_S3__ACCESS_KEY=...                     # 省略则使用 AWS SDK 凭据链
-REELVAULT_S3__SECRET_KEY=...
-#REELVAULT_S3__KEEP_LOCAL=false
-```
-
-建议为桶启用版本控制，并只授予该前缀的读写删除权限。首次启动在前缀下写入 `.reelvault-namespace.json`，把前缀绑定到当前视频库；前缀已属于其他库或标识被替换时拒绝使用。更换 endpoint、桶或前缀视为新的存储，不会把已有对象映射到别处。凭据只在部署环境中，不在界面显示，也不进入元数据备份。
-
-设置页「存储位置」显示「对象存储 (S3)」的连接状态与视频数，容量显示为未知，可设为默认存储；上传、链接导入和编辑另存均可选择它。文件先在主存储暂存，入库任务在数据库事务之外分片上传，校验完整 SHA256 后记录固定版本与 ETag；上传可暂停、继续、取消，中断后按传输令牌恢复或清理。替换编辑保留编辑前原视频及其对象。
-
-归档后默认释放本地副本（`KEEP_LOCAL=true` 则保留）。播放、下载和 WebDAV 通过服务器按固定版本 Range 代理读取，不向客户端暴露凭据或私有地址；断网返回 503。编辑、转码、HLS、转写、AI 等任务在开始前自动下载并校验副本，结束后释放。截图、设置封面、逐帧定位和读取内封字幕需要本地副本：在视频详情「原视频本地副本」中下载并保留，用完后释放；断网时只能使用已保留的副本。本地暂存与副本占用主存储并纳入任务预算。
-
-彻底删除（含批量、清空回收站和保留期清理）先删除远端固定版本；对象存储不可用、未配置或对象已被外部替换时返回错误，不删除任何记录。元数据备份包含对象引用与命名空间，恢复后使用相同的桶和前缀即可直接播放，无需本地副本；未完成归档的视频仍需恢复主存储中的暂存文件。不要让两个恢复出的库同时使用同一前缀。数据库迁移 `0032` 增加对象记录表；存在 S3 原视频时拒绝回退。
-
-
 ### WebDAV 播放器访问
 
 在「设置 → WebDAV 播放器访问」生成独立访问密码，再启用只读访问。在支持 WebDAV 的播放器中填写页面显示的 `/dav/` 地址、用户名 `reelvault` 和生成的密码。密码仅在生成时显示，离开或刷新页面后无法再次查看；可重新生成，旧密码随即失效。关闭开关保留密码，撤销访问会清除密码并关闭 WebDAV。
@@ -773,24 +720,6 @@ REELVAULT_S3__SECRET_KEY=...
 验证器密钥在数据库内使用认证加密保存，本地加密密钥为主数据目录的 `.auth-key`（权限 `0600`）；恢复码仅保存哈希。缺失或损坏加密密钥时不会自动替换，验证码登录会关闭，仍可使用有效恢复码恢复访问。密码正确后才验证第二步，失败按实际客户端地址限流；验证码与恢复码消费和登录会话创建在同一事务内完成，防止并发重复使用。
 
 元数据 ZIP 备份包含 `.auth-key` 的内容及加密验证器状态，因此备份应与账号凭据一样妥善保护，需要额外加密时请使用受保护的备份工具。恢复前校验密钥与验证器数据；密钥缺失、损坏或不匹配时拒绝安装数据库。旧版三文件 ZIP 仍可恢复，已启用验证器和剩余恢复码在新备份中保留；未完成设置和旧登录会话在恢复时清除。迁移 `0027` 新增验证器表，回退该迁移会删除两步验证设置。
-
-### 可选的链接导入
-
-链接导入默认关闭。安装下载组件后，在「设置 → 链接导入」启用，并设置视频大小上限与下载运行超时；从用户菜单选择「从链接导入」，填写 URL、可选标题、目标文件夹和存储位置，确认下载权利后提交。请仅下载有权使用的视频，并遵守版权与来源站点条款。
-
-源码部署在 `backend/` 执行 `uv sync --frozen --extra link-import`；标准 Ubuntu 安装在 `/opt/reelvault` 中由服务账号执行 `uv sync --frozen --no-dev --extra link-import`，然后重启服务。也可通过 `REELVAULT_YT_DLP` 指定管理员安装的 yt-dlp 可执行文件。在线升级会保留已安装的可选依赖，回滚到不含该依赖组的旧版本时按旧清单同步。
-
-需要 JavaScript 求解的网站（例如 YouTube）还需将 Deno 2.3+ 安装到服务的 `PATH`；下载器仅启用 Deno，并禁用远程求解组件与第三方插件。PyPI 可选依赖包含匹配的 `yt-dlp-ejs`，无需运行时下载求解代码。详见 [yt-dlp JavaScript 支持](https://github.com/yt-dlp/yt-dlp/wiki/EJS)。站点限制、登录要求或 DRM 可能导致下载失败；此入口不接受浏览器 Cookie、账号密码或自定义下载命令。
-
-默认发布镜像不带下载组件。可从源码构建包含 yt-dlp 与 Deno 的镜像：
-
-```sh
-docker build --build-arg REELVAULT_LINK_IMPORT_EXTRA=1 -t reelvault:link-import .
-```
-
-一次仅导入一个视频，播放列表取首项，不下载直播。提交时固定目标存储并预留下载及处理空间；下载完成后进入现有入库任务，生成海报和播放资源。任务中心支持暂停、继续、取消与失败重试；暂停时间不计入运行超时。失败保留表单内容，取消或失败清理临时下载文件。关闭功能仅阻止新提交与重试，已提交任务请在任务中心取消。
-
-默认只访问公开 HTTP/HTTPS 地址，拒绝 URL 中的账号密码、本机、内网和保留地址；下载代理对重定向和每次连接重新检查目的地址，并限制流量。确需导入可信内网来源时，部署管理员可设置 `REELVAULT_LINK_IMPORT_ALLOW_PRIVATE=true`；此权限不在网页中开放。大小上限默认 1024 MiB，运行超时默认 30 分钟，可通过设置页持久化，也可在首次启动前设置 `REELVAULT_LINK_IMPORT_ENABLED`、`REELVAULT_LINK_IMPORT_MAX_MB`、`REELVAULT_LINK_IMPORT_TIMEOUT_MINUTES`。
 
 ### 审计日志与 Prometheus 指标
 
@@ -828,53 +757,3 @@ scrape_configs:
 磁盘指标带稳定位置 ID；同一文件系统上的目录共享容量和预算，不应相加。任务种类与状态标签限定为固定集合，不使用用户名、视频标题、URL 或每个任务的 ID。累计指标独立持久化，删除任务记录、重启或升级不会减少计数；恢复旧备份可能重新设定累计基线。历史任务不回填，新任务和升级时尚未结束的任务从启用版本起统计。
 
 常用查询：队列长度 `sum(reelvault_jobs{status="queued"})`；15 分钟任务 P95 `histogram_quantile(0.95, sum by (kind, le) (rate(reelvault_job_duration_seconds_bucket[15m])))`；主磁盘可用空间 `reelvault_storage_available_bytes{location="local"}`。
-
-### 本地语音转写与内容搜索
-
-「内容搜索」检索手动添加及 Whisper 转写的字幕。每个结果显示原文和时间范围，点击标题/时间点直接在播放器定位；可限制为某个视频，也可组合 `tag:`、`rating:`、`duration:` 条件。中文一两个字也可搜索，多个关键词必须出现在同一字幕片段，不进行拼音或语义扩展。视频库的关键词结果可切换到字幕内容搜索。回收站和不可用源文件不参与搜索；源文件签名变化后旧转写不再提供过期时间点。
-
-视频详情提供「语音转写与内容搜索」面板，选择自动识别或指定语言后提交后台任务。采用 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) 的 Whisper 模型，在服务器本地以 CPU/int8 推理，音视频不会发送给识别服务。生成外挂 WebVTT 字幕，可在播放器中切换或用已有字幕烧录功能编辑；未识别到语音时返回空字幕及明确提示，不制造片段。重新转写仅在成功后替换上一次生成的轨道，失败/取消保留已有字幕。移除转写清理其轨道与搜索索引，手动添加的字幕保留；字幕素材仍按现有素材管理和编辑历史规则保留。
-
-转写默认关闭，普通安装不包含模型依赖。源码部署在 `backend/` 运行：
-
-```bash
-uv sync --frozen --extra transcription
-uv run --frozen --extra transcription python -m reelvault.media.transcription_worker \
-  --prepare --model base --cache /absolute/path/to/data/models/whisper
-```
-
-`--cache` 必须指向实际 `REELVAULT_DATA_DIR` 下的 `models/whisper`。如同时使用链接导入，同步依赖时同时添加 `--extra link-import`。Ubuntu 安装可执行 `sudo env REELVAULT_TRANSCRIPTION_EXTRA=1 ./deploy/install.sh`，或由服务账号在 `/opt/reelvault` 同步该依赖；准备模型也必须以服务账号执行，保证模型可读写。首次准备从 Hugging Face 下载模型，需要服务器联网；完成后普通任务默认只读取本地模型，不联网下载。模型目录属于媒体之外的可重建缓存，元数据备份不包含它，迁移服务器时需复制或重新准备。
-
-随后设置部署环境并重启服务：
-
-```dotenv
-REELVAULT_TRANSCRIPTION_ENABLED=true
-REELVAULT_TRANSCRIPTION_MODEL=base
-REELVAULT_TRANSCRIPTION_THREADS=2
-REELVAULT_TRANSCRIPTION_MAX_HOURS=6
-REELVAULT_TRANSCRIPTION_DOWNLOAD_MODEL=false
-```
-
-模型可选 `tiny`、`base`、`small`、`medium`、`large-v3`，更大模型占用更多内存；切换后先用相同 `--model` 准备相应模型。部署者也可显式设置 `REELVAULT_TRANSCRIPTION_DOWNLOAD_MODEL=true`，允许任务加载模型时下载；加载阶段不伪造百分比，用户仍可暂停或取消。默认单个视频最多六小时，部署可调整到 1–24 小时；任务会预留 16 kHz 单声道 WAV 的磁盘空间，并验证字幕大小、数量与时间范围。
-
-Docker 使用可选镜像构建参数，随后在运行的容器中准备模型：
-
-```bash
-docker build --build-arg REELVAULT_TRANSCRIPTION_EXTRA=1 -t reelvault:transcription .
-docker run -d --name reelvault -p 34123:34123 -v "$PWD/data:/data" \
-  -e REELVAULT_TRANSCRIPTION_ENABLED=true reelvault:transcription
-docker exec reelvault python -m reelvault.media.transcription_worker \
-  --prepare --model base --cache /data/models/whisper
-```
-
-模型加载、识别和音轨提取均在可控制子进程中，接入现有暂停/继续/取消、优先级和失败重试。不同视频仍可并行，同源操作串行；每个并行转写任务会各自加载模型，低内存部署可减少 `REELVAULT_WORKERS` 或选用较小模型。在线升级保留启用或已安装的可选依赖，回滚旧版本时按旧清单同步。PyAV 锁定兼容版本，避免其新接口变化导致识别无法启动。
-
-验证真实识别时可提供自备语音视频与已准备的 tiny 模型缓存，执行 `REELVAULT_TEST_WHISPER_CACHE=/path/to/cache REELVAULT_TEST_SPEECH=/path/to/speech.mp4 .venv/bin/pytest -q tests/test_content_search.py::test_real_whisper_transcribes_and_indexes_speech`。普通测试不会自行下载模型。
-
-### 可选视觉模型服务
-
-文字／图片搜索的模型服务独立于默认安装，固定 CLIP 图片模型与中英文多语言文字模型，采用 CPU、本地离线推理和私有令牌认证。源码、容器与主程序接入见 [vision/README.md](vision/README.md)。主程序设置 `REELVAULT_VISION_ENABLED=true`、`REELVAULT_VISION_URL` 与相同的 `REELVAULT_VISION_TOKEN` 后重启，详情页可生成画面索引，侧栏「画面搜索」可输入文字或上传 PNG/JPEG/WebP 图片（最大 10 MiB），点击结果跳转到对应时间。
-
-同一服务可提供默认关闭的 AI 候选标签与人脸分组。主程序设置 `REELVAULT_AI_ENABLED=true` 后，详情页可从指定场景标签中提出建议，需人工选择采纳；另设 `REELVAULT_AI_FACES_ENABLED=true` 并显式准备、启用独立服务的 YuNet/SFace 模型，才能主动勾选人脸分析。侧栏「人脸分组」支持命名、合并、移动、忽略与恢复，模型建议需人工核对。分析使用可暂停、取消及重试的工作进程，失败保留旧结果；同一索引版本重新分析保留人工纠正。重新索引会移除相关人脸记录和纠正，已采纳标签保留。具体部署、阈值、备份和数据有效性规则见 [AI 与人脸模型说明](vision/README.md#可选人脸模型)。
-
-默认每 30 秒抽帧，最多 240 帧；达到数量上限时增大间隔以覆盖整段视频，短暂出现的画面可能遗漏。索引任务提供实际帧进度及暂停、继续、取消、重试，使用现有任务并发与磁盘预算。全库搜索每个视频显示最相似的一帧，单个视频搜索显示该视频的匹配帧。分数是余弦相似度，需播放核对；源文件改变后旧索引不参与搜索，可重新生成。向量保存在 SQLite 元数据备份中，缩略图在衍生资源目录；恢复备份后须重新设置服务地址、令牌和启用开关，缺失缩略图可重新索引。

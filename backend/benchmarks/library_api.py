@@ -55,7 +55,6 @@ def benchmark(root):
         data_dir=root,
         admin_user=USER,
         admin_password=PASSWORD,
-        update_check=False,
         encoder="software",
         integrity_check=False,
     )

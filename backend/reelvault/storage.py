@@ -142,8 +142,6 @@ def edit_bytes(db: Session, edit: ops.EditParams, ids: list[str]) -> int:
 
 
 def job_bytes(db: Session, kind: str, params: dict[str, Any], ids: list[str]) -> int:
-    if kind == "link_import":
-        return int(params["limit_bytes"]) * 5 + 32 * MIB
     if kind == "edit":
         return edit_bytes(db, TypeAdapter(ops.EditParams).validate_python(params["edit"]), ids)
     if kind == "hls":
@@ -155,12 +153,10 @@ def job_requirements(
     settings: Settings, kind: str, params: dict[str, Any], estimate: int
 ) -> dict[str, int]:
     requirements = {"local": estimate} if estimate else {}
-    if kind == "link_import":
-        return link_requirements(int(params["limit_bytes"]), params["storage_id"])
     target = params.get("output", {}).get("storage_id") or "local"
     if (
         kind == "edit"
-        and target not in {"local", "s3"}
+        and target != "local"
         and params["edit"]["op"] not in ("animation", "extract_audio")
     ):
         # Working files/derived media live on the primary disk; independently
@@ -171,23 +167,14 @@ def job_requirements(
 
 def upload_requirements(size: int, storage_id: str, settings: Settings) -> dict[str, int]:
     requirements = {"local": upload_bytes(size, settings)}
-    if storage_id not in {"local", "s3"}:
+    if storage_id != "local":
         requirements[storage_id] = size
-    return requirements
-
-
-def link_requirements(limit: int, storage_id: str) -> dict[str, int]:
-    requirements = {"local": limit * 5 + 32 * MIB}
-    if storage_id not in {"local", "s3"}:
-        requirements[storage_id] = limit
     return requirements
 
 
 def job_written_bytes(settings: Settings, job: Job) -> int:
     """Count allocated job staging bytes already deducted from disk free space."""
     roots = [settings.tmp_dir / f"job-{job.id}"]
-    if job.kind == "link_import":
-        roots.extend(settings.tmp_dir.glob(f"link-{job.id}-*"))
     written = 0
     for root in roots:
         if root.is_symlink():
@@ -202,7 +189,7 @@ def job_written_bytes(settings: Settings, job: Job) -> int:
                         continue
                     written += getattr(info, "st_blocks", math.ceil(info.st_size / 512)) * 512
                 except FileNotFoundError:
-                    # FFmpeg/downloaders rename or remove staging files during sampling.
+                    # FFmpeg workers rename or remove staging files during sampling.
                     continue
     return written
 

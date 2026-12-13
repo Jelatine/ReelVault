@@ -24,13 +24,11 @@ import { notifications } from '@mantine/notifications'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconDeviceDesktop, IconEdit, IconLogout } from '@tabler/icons-react'
 import { promptText } from '../components/prompt'
-import UpdatePanel from '../components/UpdatePanel'
 import BackupPanel from '../components/BackupPanel'
 import HlsSettings from '../components/HlsSettings'
 import LocationsPanel from '../components/LocationsPanel'
 import TwoFactorPanel from '../components/TwoFactorPanel'
 import ObservabilityPanel from '../components/ObservabilityPanel'
-import LinkImportSettings from '../components/LinkImport'
 import StoragePanel from '../components/StoragePanel'
 import EncodingPanel from '../components/EncodingPanel'
 import WorkerPanel from '../components/WorkerPanel'
@@ -265,11 +263,11 @@ export default function SettingsPage() {
   const [query, setQuery] = useState('')
   const groups = [
     { id: 'general', name: tr('通用'), keywords: tr('通知、应用安装、PWA'), content: <><PwaPanel /><NotificationPanel /></> },
-    { id: 'media', name: tr('媒体管理'), keywords: tr('导入、链接、缩略图、媒体分析'), content: <><ImportSettings /><LinkImportSettings /><SpritePanel /><MediaProbePanel /></> },
+    { id: 'media', name: tr('媒体管理'), keywords: tr('导入、缩略图、媒体分析'), content: <><ImportSettings /><SpritePanel /><MediaProbePanel /></> },
     { id: 'playback', name: tr('播放与转码'), keywords: tr('编码、后台任务、Worker、HLS'), content: <><EncodingPanel /><WorkerPanel /><HlsSettings /></> },
     { id: 'storage', name: tr('存储'), keywords: tr('存储位置、备份、恢复、WebDAV'), content: <><LocationsPanel /><StoragePanel /><BackupPanel /><WebdavPanel /></> },
     { id: 'security', name: tr('安全'), keywords: tr('设备、登录、双因素认证、密码'), content: <><Devices /><TwoFactorPanel /><div><Title order={4} mb="sm">{tr('修改密码')}</Title><PasswordForm /></div></> },
-    { id: 'system', name: tr('系统'), keywords: tr('更新、监控、日志、运行状态'), content: <><UpdatePanel /><ObservabilityPanel /><SystemPanel /></> },
+    { id: 'system', name: tr('系统'), keywords: tr('监控、日志、运行状态'), content: <><ObservabilityPanel /><SystemPanel /></> },
   ]
   const active = groups.find(group => group.id === params.get('section'))?.id
   const term = query.trim().toLowerCase()

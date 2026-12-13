@@ -38,7 +38,7 @@ export default function BackupPanel() {
         <Code block>{'python -m reelvault.backup restore --archive /path/backup.zip --data-dir /path/data'}</Code>
         <Text size="sm">{tr("恢复完成后，用以下配置启动；显式环境变量和 .env 优先于恢复配置。设备会话会失效，需要重新登录，未完成任务需重新提交。")}</Text>
         <Code block>{'REELVAULT_CONFIG_FILE=/path/data/restored-config.json python -m reelvault'}</Code>
-        <Text size="sm">{tr("一键升级及数据库迁移前自动保存到数据目录 backups/；替换恢复前也会保存一份。请定期复制到其他磁盘。")}</Text>
+        <Text size="sm">{tr("数据库迁移前自动保存到数据目录 backups/；替换恢复前也会保存一份。请定期复制到其他磁盘。")}</Text>
       </Stack>
     </Alert>
   </Stack>

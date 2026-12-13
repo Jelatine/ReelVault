@@ -1,6 +1,5 @@
 import asyncio
 import json
-import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -157,7 +156,7 @@ def test_metrics_auth_histograms_queue_offline_storage_and_job_deletion(client, 
             ),
             Job(kind="hls", status="canceled", finished_at=now),
             Job(
-                kind="link_import",
+                kind="hls",
                 status="paused",
                 params={"storage_bytes": 1024, "storage_plan": {"local": 1024}},
             ),
@@ -176,7 +175,7 @@ def test_metrics_auth_histograms_queue_offline_storage_and_job_deletion(client, 
     response = client.get("/api/system/metrics", headers={"Authorization": f"Bearer {TOKEN}"})
     parsed = samples_from(response)
     assert value(parsed, "reelvault_api_seconds_count") > 0
-    assert value(parsed, "reelvault_jobs", kind="link_import", status="paused") == 1
+    assert value(parsed, "reelvault_jobs", kind="hls", status="paused") == 1
     assert value(parsed, "reelvault_jobs_completed_total", kind="edit", status="succeeded") == 1
     assert (
         value(parsed, "reelvault_job_duration_seconds_sum", kind="edit", status="succeeded") == 12.5
@@ -260,7 +259,7 @@ def test_concurrent_job_metrics_are_exactly_once_and_survive_backup(settings, tm
     archive = create_backup(settings, tmp_path / "backup.zip")
     with zipfile.ZipFile(archive) as zip_file:
         assert TOKEN.encode() not in zip_file.read("config.json")
-    target = Settings(data_dir=tmp_path / "restored", update_check=False)
+    target = Settings(data_dir=tmp_path / "restored")
     restore_backup(archive, target)
     with TestClient(create_app(target), headers=HEADERS) as restored:
         with restored.app.state.sessionmaker() as db:
@@ -269,36 +268,12 @@ def test_concurrent_job_metrics_are_exactly_once_and_survive_backup(settings, tm
         assert restored.get("/api/system/metrics").status_code == 404
 
 
-def test_upgrade_restart_confirmation_and_old_schema_migration(settings):
+def test_old_schema_migration(settings):
     from alembic import command
-
-    from reelvault import __version__
 
     settings.ensure_dirs()
     engine = make_engine(settings.db_path)
     upgrade(engine)
-    sessions = make_sessionmaker(engine)
-    with sessions() as db:
-        audit(
-            db,
-            settings,
-            "upgrade_applied",
-            actor="admin",
-            peer="operator",
-            details={"to_version": __version__},
-        )
-        db.commit()
-    engine.dispose()
-    for _ in range(2):
-        with (
-            TestClient(create_app(settings), headers=HEADERS) as client,
-            client.app.state.sessionmaker() as db,
-        ):
-            rows = list(
-                db.scalars(select(AuditEvent).where(AuditEvent.event == "upgrade_restarted"))
-            )
-            assert len(rows) == 1 and rows[0].actor == "admin"
-    engine = make_engine(settings.db_path)
     with engine.begin() as connection:
         config = alembic_config(str(engine.url))
         config.attributes["connection"] = connection
@@ -350,49 +325,3 @@ def test_worker_success_failure_running_and_queued_cancellation_and_restart_metr
         assert db.get(JobMetric, ("ingest", "canceled")).duration_count == 1
         assert all(job.metrics_recorded for job in db.scalars(select(Job)))
     engine.dispose()
-
-
-@pytest.mark.parametrize("failed", [False, True])
-def test_upgrade_api_persists_actor_and_outcome_audit(client, monkeypatch, failed):
-    from reelvault.updates import ReleaseInfo
-
-    updater = client.app.state.updater
-    restarted = []
-    monkeypatch.setattr(updater, "auto_upgrade_blocker", lambda: None)
-    monkeypatch.setattr(updater, "request_restart", lambda: restarted.append(True))
-
-    async def check():
-        updater.state.latest = ReleaseInfo(
-            version="0.99.0",
-            tag="v0.99.0",
-            name="fixture",
-            url="url",
-            notes="",
-            published_at=None,
-            prerelease=False,
-        )
-        return updater.status()
-
-    def install(release):
-        if failed:
-            raise RuntimeError("DO-NOT-AUDIT-INSTALLER-SECRET")
-
-    monkeypatch.setattr(updater, "check", check)
-    monkeypatch.setattr(updater, "_upgrade_sync", install)
-    assert client.post("/api/system/update/apply").status_code == 200
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        if updater.state.phase == "failed" or restarted:
-            break
-        time.sleep(0.01)
-    assert updater.state.phase == ("failed" if failed else "restarting")
-    if not failed:
-        assert restarted == [True]
-    history = client.get("/api/system/audit").json()
-    records = [row for row in reversed(history["items"]) if row["event"].startswith("upgrade_")]
-    assert [row["event"] for row in records] == [
-        "upgrade_started",
-        "upgrade_failed" if failed else "upgrade_applied",
-    ]
-    assert all(row["actor"] == "admin" and row["peer"] == "testclient" for row in records)
-    assert "DO-NOT-AUDIT-INSTALLER-SECRET" not in json.dumps(history)

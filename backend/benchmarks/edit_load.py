@@ -67,7 +67,6 @@ def compare(root: Path):
         workers=4,
         admin_user=USER,
         admin_password=PASSWORD,
-        update_check=False,
         import_dir=incoming,
         encoder="software",
         integrity_check=False,

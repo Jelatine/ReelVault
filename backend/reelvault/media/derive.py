@@ -354,7 +354,8 @@ async def max_keyframe_gap(
         start = max(0.0, info.duration * fraction - window / 2)
         result = await run_command(
             [
-                ffprobe, "-v", "error", "-select_streams", str(info.video_index),
+                ffprobe, "-protocol_whitelist", "file,pipe",
+                "-v", "error", "-select_streams", str(info.video_index),
                 "-read_intervals", f"{start:.3f}%+{window:.3f}",
                 "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", str(src),
             ],

@@ -276,6 +276,12 @@ async def run_command(
         args[i] in {"-frames:v", "-vframes"} and args[i + 1] == "1" for i in range(len(args) - 1)
     )
     stall_timeout = control.stall_timeout if is_ffmpeg and not single_frame else 0
+    if is_ffmpeg:
+        # Each input has its own protocol scope, including nested playlists.
+        args = list(args)
+        for index in reversed(range(len(args))):
+            if args[index] == "-i":
+                args[index:index] = ["-protocol_whitelist", "file,pipe"]
     if is_ffmpeg and control.threads:
         threads = str(control.threads)
         args = [
@@ -300,7 +306,7 @@ async def run_command(
                 args[-1:-1] = ["-x265-params", pools]
     track = on_progress is not None and duration > 0
     # All job-owned FFmpeg calls share this handle, including derived assets and
-    # hardware retries. Other commands (ffprobe, downloads) keep their stdout intact.
+    # hardware retries. Other commands (ffprobe, file transfers) keep their stdout intact.
     log_event = control.on_log if is_ffmpeg else None
     log_progress = log_event is not None and "pipe:1" in args and "-progress" in args
     if cwd is not None and "/" in args[0] and not Path(args[0]).is_absolute():
@@ -500,6 +506,8 @@ async def ffprobe_json(
     result = await run_command(
         [
             ffprobe,
+            "-protocol_whitelist",
+            "file,pipe",
             "-v",
             "error",
             "-print_format",

@@ -627,10 +627,6 @@ class JobManager:
             if handler is None:
                 raise RuntimeError(f"未知任务类型 {job.kind}")
             await asyncio.to_thread(self._reserve_storage, job)
-            from ..object_library import ensure_original
-
-            for path in await asyncio.to_thread(self._source_paths, job):
-                await ensure_original(ctx, path, pin=job.kind == "original_cache")
             await handler(ctx, job)
         except Canceled:
             status, message = "canceled", "已取消"
@@ -640,13 +636,9 @@ class JobManager:
         finally:
             ctx.finishing = True
             self._sync_background()
-            if self.settings.s3_objects:
-                others = [other for other in self.running.values() if other is not ctx]
-                running = {i for other in others for i in other.video_ids}
-                await asyncio.to_thread(self._release_originals, job, running)
 
         # Stay registered until the final status is stored: the job keeps its sources
-        # busy and the server counts as busy for updates in the meantime.
+        # busy in the meantime.
         try:
             await ctx.flushed()
             payload = await asyncio.to_thread(self._finish, job, status, error, message)
@@ -685,11 +677,6 @@ class JobManager:
                     stored.params = {**stored.params, **job.params}
                 db.commit()
 
-    def _source_paths(self, job: Job) -> list[str]:
-        with self.sessionmaker() as db:
-            paths = db.scalars(select(Video.file_path).where(Video.id.in_(job.video_ids)))
-            return list(dict.fromkeys(paths))
-
     def _finish(self, job: Job, status: str, error: str | None, message: str) -> str | None:
         with self.sessionmaker() as db:
             final = db.get(Job, job.id)
@@ -711,22 +698,6 @@ class JobManager:
             record_job(db, final)
             db.commit()
             return self._payload(final)
-
-    def _release_originals(self, job: Job, running: set[str]) -> None:
-        from ..object_library import release_after_job
-
-        try:
-            with self.sessionmaker() as db:
-                rows = db.execute(
-                    select(Video.id, Video.file_path).where(
-                        Video.id.in_([*job.video_ids, *running])
-                    )
-                ).all()
-            paths = {vid: path for vid, path in rows}
-            busy = {paths[i] for i in running if i in paths}
-            release_after_job(self.settings, [paths[i] for i in job.video_ids if i in paths], busy)
-        except Exception:
-            log.exception("cannot release local S3 original copies for job %s", job.id)
 
     async def wait_idle(self, timeout: float = 60) -> None:
         """Wait for runnable and running work; queued paused tasks remain dormant."""

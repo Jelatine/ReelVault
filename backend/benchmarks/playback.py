@@ -140,7 +140,6 @@ async def run(args, root):
         data_dir=root,
         admin_user="benchmark",
         admin_password=password,
-        update_check=False,
         integrity_check=False,
         encoder="software",
     )

@@ -45,12 +45,8 @@ from ..media.watermark import plan_watermark
 from ..models import Job, SceneAnalysis, Video, new_id, utcnow
 from ..playback_cache import HEVC_PATH, HEVC_SIGNATURE, remove_copy
 from ..storage import MIB, check_budget
-from .ai import analyse_ai
 from .duplicates import duplicates
-from .links import link_import
 from .manager import Handler, JobContext
-from .transcription import transcribe
-from .vision import index_vision
 
 edit_params: TypeAdapter[ops.EditParams] = TypeAdapter(ops.EditParams)
 
@@ -95,10 +91,7 @@ async def ingest(ctx: JobContext, job: Job) -> None:
         old_playable = abs_path(s, video.playable_path) if video.playable_path else None
 
     try:
-        from ..object_library import archive_original
-
-        src = await archive_original(ctx, video.file_path)
-        ctx.set_progress(0.12 if location_of(video.file_path) == "s3" else 0, "分析视频")
+        ctx.set_progress(0, "分析视频")
         info = await probe(s.ffprobe, str(src), ctx.handle)
         with ctx.db() as db:
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -710,10 +703,6 @@ async def _store_new(
         video.meta = {**(metadata_source.meta or {}), "custom_cover": custom_cover}
         video.metadata_overrides = dict(metadata_source.metadata_overrides or {})
         video.custom_fields = dict(metadata_source.custom_fields or {})
-        if location_of(video.file_path) == "s3":
-            from ..object_library import reserve_original
-
-            reserve_original(db, s, dest.name)
         db.add(video)
         db.commit()
     return vid
@@ -731,8 +720,7 @@ async def _replace_with_backup(
     as a separate video so it can still be restored."""
     s = ctx.settings
     location_id = location_of(source.file_path)
-    # Object keys must be server-allocated, unguessable identifiers.
-    suffix = new_id() if location_id == "s3" else new_id()[:8]
+    suffix = new_id()[:8]
     new_file = library_root(s, location_id) / f"{source.id}-{suffix}{result.suffix}"
     await move_output(
         result,
@@ -819,10 +807,6 @@ async def _replace_with_backup(
         video.cover_time = cover_time
         old_playable = video.playable_path
         video.file_path = rel_path(s, new_file)
-        if location_id == "s3":
-            from ..object_library import reserve_original
-
-            reserve_original(db, s, new_file.name)
         video.playable_path = None
         video.size = new_file.stat().st_size
         video.status = "processing"
@@ -1092,21 +1076,6 @@ async def probe_media(ctx: JobContext, job: Job) -> None:
     ctx.set_progress(1, "媒体信息已更新")
 
 
-async def original_cache(ctx: JobContext, job: Job) -> None:
-    """The manager has already fetched and pinned the original; confirm it."""
-    from ..object_library import cache_valid
-
-    with ctx.db() as db:
-        video = db.get(Video, job.video_ids[0])
-        if video is None:
-            raise RuntimeError("视频已被删除")
-        path = video.file_path
-    ref = ctx.settings.s3_objects.get(path)
-    if ref is not None and not cache_valid(abs_path(ctx.settings, path), ref):
-        raise RuntimeError("原视频本地副本校验失败")
-    ctx.set_progress(1, "原视频已保存到本地")
-
-
 async def integrity(ctx: JobContext, job: Job) -> None:
     """Full decode of a video; the report is kept in its metadata for this file version."""
     source, info, video = (await _load_sources(ctx, job.video_ids))[0]
@@ -1178,17 +1147,12 @@ async def analyse_media(ctx: JobContext, job: Job) -> None:
 HANDLERS: dict[str, Handler] = {
     "analysis": analyse_media,
     "integrity": integrity,
-    "original_cache": original_cache,
-    "link_import": link_import,
     "ingest": ingest,
     "scenes": scenes,
     "hls": hls,
     "playable": playable,
     "sprite": sprite,
     "probe": probe_media,
-    "transcribe": transcribe,
-    "vision_index": index_vision,
-    "ai_analyze": analyse_ai,
     "edit": edit,
     "duplicates": duplicates,
 }
