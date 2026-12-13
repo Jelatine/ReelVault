@@ -482,7 +482,7 @@ export default function VideoPage() {
                     <CompressPanel {...ctx} mixed />
                   </Tabs.Panel>
                   <Tabs.Panel value="cover">
-                    <CoverPanel {...ctx} />
+                    <CoverPanel {...ctx} getVideo={() => player.current?.el?.querySelector('video')} />
                   </Tabs.Panel>
                   <Tabs.Panel value="more">
                     <MorePanel {...ctx} />

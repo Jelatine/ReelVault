@@ -108,7 +108,7 @@ def test_metadata_survives_real_save_as_new_replace_and_backup(client, samples, 
     source = client.patch(f"/api/videos/{video['id']}/metadata", json=patch).json()
     new = result_video(client, run_edit(client, video["id"], {"op": "rotate", "angle": 90}))
     assert new["metadata"] == source["metadata"] and new["captured_at"] == source["captured_at"]
-    assert new["poster_url"] and client.get(new["poster_url"]).status_code == 200
+    assert new["poster_url"] is None
     run_edit(client, video["id"], {"op": "mute"}, {"mode": "replace"})
     replaced = wait_ready(client, video["id"])
     assert (

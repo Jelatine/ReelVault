@@ -473,6 +473,7 @@
   "开始压缩": "Start compression",
   "当前 FFmpeg 无法读取该 LUT": "This FFmpeg build cannot read the LUT.",
   "当前 ffmpeg 未编译该硬件编码器": "This FFmpeg build does not include the selected hardware encoder.",
+  "尚未设置封面": "No cover set",
   "当前为默认/自定义封面": "Current cover is default or custom",
   "当前任务状态无法暂停": "This task cannot be paused in its current state.",
   "当前任务状态无法继续": "This task cannot be resumed in its current state.",

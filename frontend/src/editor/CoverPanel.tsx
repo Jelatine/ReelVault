@@ -11,7 +11,24 @@ import type { Video } from '../lib/types'
 import { useSubmitEdit, type EditorContext } from './edit'
 import TimeInput from './TimeInput'
 
-export default function CoverPanel({ video, currentTime, seek }: EditorContext) {
+type Props = EditorContext & { getVideo?: () => HTMLVideoElement | null | undefined }
+
+async function captureFrame(element: HTMLVideoElement) {
+  const time = element.currentTime
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.min(640, element.videoWidth)
+  canvas.height = Math.max(1, Math.round(element.videoHeight * canvas.width / element.videoWidth))
+  const context = canvas.getContext('2d')
+  if (!context) return null
+  context.drawImage(element, 0, 0, canvas.width, canvas.height)
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.94))
+  if (!blob) return null
+  const form = new FormData()
+  form.append('file', blob, 'frame.jpg')
+  return { form, time }
+}
+
+export default function CoverPanel({ video, currentTime, seek, getVideo }: Props) {
   useTranslation()
 
   const qc = useQueryClient()
@@ -25,24 +42,27 @@ export default function CoverPanel({ video, currentTime, seek }: EditorContext) 
     notifications.show({ color: 'green', message: tr("封面已更新") })
   }
 
-  const fromTime = async (t: number) => {
+  const save = async (selection: File | number | 'current') => {
     setBusy(true)
     try {
-      done(await api.post<Video>(`/api/videos/${video.id}/cover`, { time: t }))
-    } catch (e) {
-      notifications.show({ color: 'red', message: e instanceof Error ? e.message : String(e) })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const fromFile = async (file: File | null) => {
-    if (!file) return
-    const form = new FormData()
-    form.append('file', file)
-    setBusy(true)
-    try {
-      done(await api.post<Video>(`/api/videos/${video.id}/cover/upload`, form))
+      const endpoint = `/api/videos/${video.id}/cover`
+      if (selection instanceof File) {
+        const form = new FormData()
+        form.append('file', selection)
+        done(await api.post<Video>(`${endpoint}/upload`, form))
+        return
+      }
+      // Reuse the decoded frame without reopening a potentially remote original.
+      const element = getVideo?.()
+      if (element && !element.seeking && element.readyState >= 2 && element.videoWidth &&
+          (selection === 'current' || selection === element.currentTime)) {
+        const frame = await captureFrame(element).catch(() => null)
+        if (frame) {
+          done(await api.post<Video>(`${endpoint}/upload?time=${frame.time}`, frame.form))
+          return
+        }
+      }
+      done(await api.post<Video>(endpoint, { time: selection === 'current' ? currentTime : selection }))
     } catch (e) {
       notifications.show({ color: 'red', message: e instanceof Error ? e.message : String(e) })
     } finally {
@@ -56,7 +76,7 @@ export default function CoverPanel({ video, currentTime, seek }: EditorContext) 
     <Stack>
       {video.poster_url && <Image src={video.poster_url} radius="md" mah={220} fit="contain" bg="black" />}
       <Text size="sm" c="dimmed">
-        {video.cover_time != null ? tr("当前封面取自 {{v0}}", { v0: formatDuration(video.cover_time, true) })
+        {!video.poster_url ? tr("尚未设置封面") : video.cover_time != null ? tr("当前封面取自 {{v0}}", { v0: formatDuration(video.cover_time, true) })
           : video.media?.custom_cover ? tr("当前为上传的自定义封面")
           : video.media?.auto_cover_time != null ? tr("当前为自动选取的封面（{{v0}}）", { v0: formatDuration(video.media.auto_cover_time, true) })
           : tr("当前为默认/自定义封面")}
@@ -64,13 +84,13 @@ export default function CoverPanel({ video, currentTime, seek }: EditorContext) 
       <Button
         leftSection={<IconCamera size={16} />}
         loading={busy}
-        onClick={() => fromTime(currentTime)}
+        onClick={() => save('current')}
       >{tr("使用当前画面（")}{formatDuration(currentTime, true)}{tr("）作为封面")}</Button>
       <Group align="flex-end" grow>
         <TimeInput label={tr("或指定时间点")} value={time} max={video.duration} onChange={(t) => { setTime(t); seek(t) }} />
-        <Button variant="light" loading={busy} onClick={() => fromTime(time)}>{tr("设为封面")}</Button>
+        <Button variant="light" loading={busy} onClick={() => save(time)}>{tr("设为封面")}</Button>
       </Group>
-      <FileButton onChange={fromFile} accept="image/*">
+      <FileButton onChange={file => file && save(file)} accept="image/*">
         {(props) => (
           <Button {...props} variant="default" leftSection={<IconPhotoUp size={16} />} loading={busy}>{tr("上传图片作为封面")}</Button>
         )}

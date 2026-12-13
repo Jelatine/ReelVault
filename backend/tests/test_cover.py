@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,36 +14,13 @@ from reelvault.media import chapters, derive, ops
 from .conftest import upload_ready, wait_job, wait_ready
 
 
-def luma(path: Path) -> float:
-    out = subprocess.run(
-        ["ffmpeg", "-v", "info", "-i", str(path), "-vf", "signalstats,metadata=mode=print"]
-        + ["-f", "null", "-"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stderr
-    return float(next(line for line in out.splitlines() if "YAVG=" in line).split("=")[-1])
-
-
-def test_automatic_cover_uses_default_time_even_on_black_intro(
-    client: TestClient, settings: Settings, tmp_path: Path
+def test_ingest_skips_cover(
+    client: TestClient, settings: Settings, samples: dict[str, Path]
 ) -> None:
-    source = tmp_path / "intro.mp4"
-    subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=320x240:d=3"]
-        + ["-f", "lavfi", "-i", "testsrc=s=320x240:d=5"]
-        + [
-            "-filter_complex",
-            "[0][1]concat=n=2:v=1:a=0,format=yuv420p",
-            "-c:v",
-            "libx264",
-            str(source),
-        ],
-        check=True,
-    )
-    video = upload_ready(client, source)
-    assert video["media"]["auto_cover_time"] == 0.8
-    assert luma(settings.derived_dir / video["id"] / derive.POSTER) < 40
+    video = upload_ready(client, samples["a"])
+    assert video["poster_url"] is None
+    assert "auto_cover_time" not in video["media"]
+    assert not (settings.derived_dir / video["id"] / derive.POSTER).exists()
 
 
 def test_cover_times_follow_the_edit_timeline() -> None:
@@ -93,9 +72,10 @@ def test_edits_keep_a_chosen_cover_frame(
     assert r.json()["poster_url"] != video["poster_url"]
     trim = {"op": "trim", "segments": [{"start": 1, "end": 4}]}
     assert edit_result(client, video["id"], trim)["cover_time"] == pytest.approx(2)
-    # The frame is gone after this cut, so the new video picks its own cover.
+    # The frame is gone after this cut, so the new video has no cover.
     cut = {"op": "trim", "segments": [{"start": 0, "end": 2}]}
-    assert edit_result(client, video["id"], cut)["cover_time"] is None
+    cut_video = edit_result(client, video["id"], cut)
+    assert cut_video["cover_time"] is None and cut_video["poster_url"] is None
     replaced = edit_result(client, video["id"], trim, {"mode": "replace"})
     assert replaced["id"] == video["id"] and replaced["cover_time"] == pytest.approx(2)
 
@@ -104,6 +84,7 @@ def test_cover_timeout_preserves_poster(
     client: TestClient, samples: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     video = upload_ready(client, samples["a"])
+    video = client.post(f"/api/videos/{video['id']}/cover", json={"time": 0}).json()
     old = client.get(video["poster_url"]).content
 
     async def stalled(ffmpeg, src, info, out, time):
@@ -115,3 +96,36 @@ def test_cover_timeout_preserves_poster(
     assert client.post(f"{endpoint}/cover", json={"time": 1}).status_code == 504
     assert client.get(endpoint).json()["poster_url"] == video["poster_url"]
     assert client.get(video["poster_url"]).content == old
+
+
+def test_second_cover_write_does_not_block_requests(
+    client: TestClient, samples: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video = upload_ready(client, samples["a"])
+    endpoint = f"/api/videos/{video['id']}"
+    first = client.post(f"{endpoint}/cover", json={"time": 1}).json()
+    image = client.get(first["poster_url"]).content
+    writing, release = Event(), Event()
+    replace = Path.replace
+
+    def slow_replace(path, target):
+        if target.name == derive.POSTER:
+            writing.set()
+            assert release.wait(8)
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", slow_replace)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        second = pool.submit(
+            client.post, f"{endpoint}/cover/upload?time=2", files={"file": ("frame.jpg", image)}
+        )
+        try:
+            assert writing.wait(5)
+            current = pool.submit(client.get, endpoint).result(timeout=2).json()
+            assert current["poster_url"] == first["poster_url"]
+        finally:
+            release.set()
+        updated = second.result(timeout=5).json()
+    assert updated["cover_time"] == 2
+    assert updated["poster_url"] != first["poster_url"]
+    assert updated["stream_url"] == first["stream_url"]

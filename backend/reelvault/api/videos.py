@@ -838,7 +838,7 @@ def _local_source(
     db: Session = Depends(get_db, scope="function"),
     settings: Settings = Depends(get_settings),
 ) -> tuple[Path, str, str] | None:
-    origin = request.headers.get("origin")
+    origin = request.headers.get("origin", "")
     reason: str | None = None
     if not settings.local_media:
         reason = "已关闭 REELVAULT_LOCAL_MEDIA"
@@ -945,25 +945,41 @@ async def frame(
     )
 
 
+def _cover_source(db: Session, video_id: str) -> Video:
+    video = get_video(db, video_id)
+    db.expunge(video)
+    db.rollback()  # Release the connection while reading media.
+    return video
+
+
+_cover_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+def _publish_cover(db: Session, source: Video, tmp: Path, time: float | None) -> dict[str, Any]:
+    if not tmp.is_file() or not tmp.stat().st_size:
+        raise FFmpegError("未生成封面")
+    video = get_video(db, source.id)
+    if video.asset_version != source.asset_version:
+        raise APIError(409, "源视频已变化，请重新选择封面", code="cover_source_changed")
+    tmp.replace(tmp.parent / derive.POSTER)
+    video.has_poster = True
+    video.cover_time = time
+    video.meta = {**(video.meta or {}), "poster_version": new_id(), "custom_cover": time is None}
+    db.commit()
+    return video_to_dict(video)
+
+
 @asynccontextmanager
 async def _cover_output(settings: Settings, video: Video) -> AsyncIterator[Path]:
-    # Single-frame FFmpeg commands have no progress watchdog. Keep the old
-    # poster readable until a complete replacement is ready.
     directory = await run_in_threadpool(derived_dir, settings, video.id)
-    version = new_id()
-    tmp = directory / f".poster-{version}.jpg"
+    tmp = directory / f".poster-{new_id()}.jpg"
     try:
         async with asyncio.timeout(60):
             yield tmp
-        if not tmp.is_file() or not tmp.stat().st_size:
-            raise FFmpegError("未生成封面")
-        tmp.replace(directory / derive.POSTER)
     except TimeoutError as exc:
         raise APIError(504, "生成封面超时", code="cover_timeout") from exc
     finally:
-        tmp.unlink(missing_ok=True)
-    video.has_poster = True
-    video.meta = {**(video.meta or {}), "poster_version": version}
+        await run_in_threadpool(tmp.unlink, missing_ok=True)
 
 
 class CoverTimeBody(BaseModel):
@@ -977,7 +993,7 @@ async def set_cover_from_time(
     db: Session = Depends(get_db, scope="function"),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    video = get_video(db, video_id)
+    video = await run_in_threadpool(_cover_source, db, video_id)
     src = await run_in_threadpool(local_original, settings, video.file_path)
     try:
         async with _cover_output(settings, video) as out:
@@ -1003,26 +1019,25 @@ async def set_cover_from_time(
             else:
                 info = await probe(settings.ffprobe, str(src))
             await derive.extract_frame(settings.ffmpeg, src, info, out, body.time)
+            async with _cover_locks.setdefault(video.id, asyncio.Lock()):
+                return await run_in_threadpool(_publish_cover, db, video, out, body.time)
     except FFmpegError as e:
         raise APIError(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             f"设置封面失败: {e}",
             code="cover_generation_failed",
         ) from e
-    video.cover_time = body.time
-    video.meta = {**(video.meta or {}), "custom_cover": False}
-    db.commit()
-    return video_to_dict(video)
 
 
 @router.post("/videos/{video_id}/cover/upload")
 async def upload_cover(
     video_id: str,
     file: UploadFile = File(...),
+    time: float | None = Query(None, ge=0, allow_inf_nan=False),
     db: Session = Depends(get_db, scope="function"),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    video = get_video(db, video_id)
+    video = await run_in_threadpool(_cover_source, db, video_id)
     tmp = settings.tmp_dir / f"cover-{new_id()}{Path(file.filename or 'x.jpg').suffix[:8]}"
     try:
         async with aiofiles.open(tmp, "wb") as f:
@@ -1040,16 +1055,14 @@ async def upload_cover(
                 str(out),
             ]
             await run_command(ffmpeg_args(settings.ffmpeg, args, progress=False))
+            async with _cover_locks.setdefault(video.id, asyncio.Lock()):
+                return await run_in_threadpool(_publish_cover, db, video, out, time)
     except FFmpegError as e:
         raise APIError(
             status.HTTP_400_BAD_REQUEST, "无法识别的图片文件", code="cover_image_invalid"
         ) from e
     finally:
-        tmp.unlink(missing_ok=True)
-    video.cover_time = None
-    video.meta = {**(video.meta or {}), "custom_cover": True}
-    db.commit()
-    return video_to_dict(video)
+        await run_in_threadpool(tmp.unlink, missing_ok=True)
 
 
 @router.post("/videos/{video_id}/reprocess")
@@ -1075,13 +1088,14 @@ DERIVED_FILES = {
 
 
 @router.get("/videos/{video_id}/{name}")
-def derived_file(
-    video_id: str, name: str, settings: Settings = Depends(get_settings)
-) -> FileResponse:
+def derived_file(video_id: str, name: str, settings: Settings = Depends(get_settings)) -> Response:
     if name not in DERIVED_FILES or len(video_id) != 32 or not video_id.isalnum():
         raise APIError(status.HTTP_404_NOT_FOUND, code="derived_file_not_found")
     media_type, filename = DERIVED_FILES[name]
     path = settings.derived_dir / video_id / filename
     if not path.exists():
         raise APIError(status.HTTP_404_NOT_FOUND, "文件尚未生成", code="derived_file_pending")
+    if filename == derive.POSTER:
+        # Close the file before sending to slow clients so Windows can replace it.
+        return Response(path.read_bytes(), media_type=media_type, headers=_cache_headers())
     return FileResponse(path, media_type=media_type, headers=_cache_headers())

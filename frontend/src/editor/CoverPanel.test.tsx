@@ -13,7 +13,7 @@ afterEach(cleanup)
 
 function show(media: Video['media']) {
   render(<MantineProvider><QueryClientProvider client={new QueryClient()}>
-    <CoverPanel video={{ id: 'v', duration: 10, cover_time: null, media } as Video} currentTime={0} seek={vi.fn()} play={vi.fn()} pause={vi.fn()} setOverlay={vi.fn()} />
+    <CoverPanel video={{ id: 'v', duration: 10, poster_url: "/poster.jpg", cover_time: null, media } as Video} currentTime={0} seek={vi.fn()} play={vi.fn()} pause={vi.fn()} setOverlay={vi.fn()} />
   </QueryClientProvider></MantineProvider>)
 }
 

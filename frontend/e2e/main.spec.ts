@@ -9,6 +9,39 @@ async function selectUpload(page: Page, chooser: FileChooser, files: Parameters<
   await page.getByRole('button', { name: '开始上传', exact: true }).click()
 }
 
+test('连续修改封面并保持页面可用', async ({ page }) => {
+  await login(page)
+  const sample = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i',
+    'testsrc2=size=320x240:rate=25:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'])
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '上传', exact: true }).click()])
+  const completed = page.waitForResponse((r) => r.url().endsWith('/complete') && r.request().method() === 'POST')
+  await selectUpload(page, chooser, { name: 'manual-cover.mp4', mimeType: 'video/mp4', buffer: sample })
+  const video = await (await completed).json()
+  await expect.poll(async () => (await (await page.request.get(`/api/videos/${video.id}`)).json()).status).toBe('ready')
+  await page.goto(`/videos/${video.id}`)
+  await expect.poll(() => page.locator('video').first().evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2)
+  await page.getByRole('tab', { name: '封面' }).click()
+  await expect(page.getByText('尚未设置封面')).toBeVisible()
+  let previous: string | null = null
+  const player = page.locator('video').first()
+  for (const time of [0.25, 1, 1.5]) {
+    await player.evaluate((el, t) => { (el as HTMLVideoElement).currentTime = t }, time)
+    await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).seeking)).toBe(false)
+    const saved = page.waitForResponse(r => r.url().includes(`/videos/${video.id}/cover/upload?time=`), { timeout: 5000 })
+    const loaded = page.waitForResponse(r => r.url().includes(`/videos/${video.id}/poster.jpg?`) && r.url() !== previous, { timeout: 5000 })
+    await page.getByRole('button', { name: /使用当前画面/ }).click()
+    const [response, poster] = await Promise.all([saved, loaded])
+    const updated = await response.json()
+    expect(updated.cover_time).toBeCloseTo(time)
+    expect(poster.ok()).toBe(true)
+    expect(new URL(poster.url()).pathname + new URL(poster.url()).search).toBe(updated.poster_url)
+    previous = poster.url()
+    await expect(page.getByText(/当前封面取自/)).toBeVisible()
+    expect(await page.evaluate(async id => (await fetch(`/api/videos/${id}`, { signal: AbortSignal.timeout(3000) })).ok, video.id)).toBe(true)
+  }
+})
+
 test('PWA 安装清单、离线海报、缓存清理与退出保护', async ({ page, context }, testInfo) => {
   await login(page)
   await page.evaluate(() => navigator.serviceWorker.ready)
@@ -30,6 +63,9 @@ test('PWA 安装清单、离线海报、缓存清理与退出保护', async ({ p
   await selectUpload(page, chooser, { name: 'offline-poster.mp4', mimeType: 'video/mp4', buffer: sample })
   const video = await (await completed).json()
   await expect.poll(async () => (await (await page.request.get(`/api/videos/${video.id}`)).json()).status).toBe('ready')
+  expect((await page.request.post(`/api/videos/${video.id}/cover`, {
+    headers: { 'X-Requested-With': 'ReelVault' }, data: { time: 0 },
+  })).ok()).toBe(true)
   await page.goto('/library?q=offline-poster')
   const card = page.locator(`[data-video-id="${video.id}"]`)
   await expect(card.locator('img')).toBeVisible()

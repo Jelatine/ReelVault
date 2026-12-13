@@ -106,10 +106,6 @@ async def make_waveform(
     return True
 
 
-def default_cover_time(info: MediaInfo) -> float:
-    return round(min(info.duration * 0.1, 10.0), 3) if info.duration > 1 else 0.0
-
-
 async def extract_frame(
     ffmpeg: str,
     src: Path,

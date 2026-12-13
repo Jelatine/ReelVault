@@ -127,27 +127,21 @@ async def ingest(ctx: JobContext, job: Job) -> None:
             db.commit()
 
         out = derived_dir(s, video_id)
-        steps = 5 if eager else 4
-
-        ctx.stage(1, steps, "生成封面")
-        if not custom_cover:
-            if cover_time is None:
-                t = derive.default_cover_time(info)
-                with ctx.db() as db:
-                    current = db.get(Video, video_id)
-                    if current is not None:
-                        current.meta = {**(current.meta or {}), "auto_cover_time": t}
-                        db.commit()
-            else:
-                t = cover_time
+        extract_cover = cover_time is not None and not custom_cover
+        preview_step = 2 if extract_cover else 1
+        steps = preview_step + (3 if eager else 2)
+        if cover_time is not None and not custom_cover:
+            ctx.stage(1, steps, "生成封面")
             await derive.extract_frame(
-                s.ffmpeg, src, info, out / derive.POSTER, t, handle=ctx.handle
+                s.ffmpeg, src, info, out / derive.POSTER, cover_time, handle=ctx.handle
             )
-        _update(ctx, video_id, has_poster=True)
+            _update(ctx, video_id, has_poster=True)
+        elif custom_cover:
+            _update(ctx, video_id, has_poster=(out / derive.POSTER).is_file())
 
         ctx.check_canceled()
         await ctx.before_derived_stage()
-        ctx.stage(2, steps, "生成预览片段")
+        ctx.stage(preview_step, steps, "生成预览片段")
         preview_encoding = await derive.make_preview(
             s.ffmpeg,
             src,
@@ -161,7 +155,7 @@ async def ingest(ctx: JobContext, job: Job) -> None:
         _update(ctx, video_id, has_preview=True)
 
         await ctx.before_derived_stage()
-        cb = ctx.stage(3, steps, "生成进度条缩略图")
+        cb = ctx.stage(preview_step + 1, steps, "生成进度条缩略图")
         await derive.make_sprite(s.ffmpeg, src, info, out, ctx.handle, cb, ffprobe=s.ffprobe)
         vtt = out / derive.VTT
         # Absolute URL: players resolve cue images against the page, not the VTT file.
@@ -174,7 +168,7 @@ async def ingest(ctx: JobContext, job: Job) -> None:
         playable: str | None = None
         if eager:
             await ctx.before_derived_stage()
-            cb = ctx.stage(4, steps, "转码为浏览器可播放格式")
+            cb = ctx.stage(preview_step + 2, steps, "转码为浏览器可播放格式")
             target = out / derive.PLAYABLE
             playable_encoding = await derive.make_playable(
                 s.ffmpeg,
@@ -804,6 +798,9 @@ async def _replace_with_backup(
         video.edit_params = params.model_dump()
         video.edited_at = utcnow()
         video.edit_sources = [{**provenance[0], "id": backup.id}]
+        if cover_time is None and not (video.meta or {}).get("custom_cover"):
+            video.has_poster = False
+            (old_assets / derive.POSTER).unlink(missing_ok=True)
         video.cover_time = cover_time
         old_playable = video.playable_path
         video.file_path = rel_path(s, new_file)
