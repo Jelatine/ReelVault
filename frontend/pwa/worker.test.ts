@@ -209,4 +209,16 @@ describe('offline worker private cache lifecycle', () => {
     expect(await w.posterKeys()).toHaveLength(100)
     expect(w.claim).toHaveBeenCalledOnce()
   })
+
+  it('keeps install and session sync working when CacheStorage open fails', async () => {
+    const w = worker()
+    w.caches.open = async () => { throw new Error('Unexpected internal error') }
+    w.network.mockResolvedValue(Response.json({ session_id: 'account-session' }))
+    await expect(w.fire('install')).resolves.toBeUndefined()
+    await expect(w.fire('message', { type: 'SESSION', session: 'account-session' })).resolves.toBeUndefined()
+    await expect(w.fire('activate')).resolves.toBeUndefined()
+    expect(w.claim).toHaveBeenCalledOnce()
+    const response = await w.fetchResource(`${origin}/api/auth/me`)
+    expect(response?.ok).toBe(true)
+  })
 })

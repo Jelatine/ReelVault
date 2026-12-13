@@ -11,17 +11,29 @@ function serial(task) {
   queue = next.catch(() => {})
   return next
 }
+async function openCache(name) {
+  try {
+    return await caches.open(name)
+  } catch {
+    // Chromium can throw UnknownError ("Unexpected internal error") when the
+    // disk cache backend is unavailable; online use must keep working.
+    return null
+  }
+}
 async function state() {
-  const response = await (await caches.open(META)).match(STATE)
+  const cache = await openCache(META)
+  const response = cache ? await cache.match(STATE) : null
   return response ? response.json() : { owner: null, items: [] }
 }
 async function save(data) {
-  await (await caches.open(META)).put(STATE, Response.json(data))
+  const cache = await openCache(META)
+  if (!cache) return
+  await cache.put(STATE, Response.json(data))
 }
 async function changeOwner(owner) {
   const data = await state()
   if (data.owner === owner) return
-  await caches.delete(POSTERS)
+  await caches.delete(POSTERS).catch(() => {})
   await closeNotifications().catch(() => {})
   await save({ owner, items: [], revision: (data.revision || 0) + 1 })
 }
@@ -49,17 +61,20 @@ self.addEventListener('notificationclick', event => {
 })
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
-    await (await caches.open(SHELL)).addAll(PRECACHE)
+    const cache = await openCache(SHELL)
+    if (cache) await cache.addAll(PRECACHE)
     // Keep updates waiting until all existing pages close, avoiding interrupted edits/uploads.
-  })())
+  })().catch(() => {}))
 })
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) {
-      if (key.startsWith('reelvault-shell-') && key !== SHELL) await caches.delete(key)
-    }
+    try {
+      for (const key of await caches.keys()) {
+        if (key.startsWith('reelvault-shell-') && key !== SHELL) await caches.delete(key)
+      }
+    } catch { /* CacheStorage unavailable; claim clients anyway. */ }
     await self.clients.claim()
-  })())
+  })().catch(() => {}))
 })
 async function apiFetch(request, url) {
   const before = await serial(state).catch(() => ({ owner: null }))
@@ -83,7 +98,8 @@ async function apiFetch(request, url) {
         const data = await state()
         // A concurrent logout/session change cannot repopulate private caches.
         if (!before.owner || data.owner !== before.owner || data.revision !== before.revision) return
-        const cache = await caches.open(POSTERS)
+        const cache = await openCache(POSTERS)
+        if (!cache) return
         for (const key of await cache.keys()) {
           if (new URL(key.url).pathname === url.pathname) await cache.delete(key)
         }
@@ -100,8 +116,9 @@ async function apiFetch(request, url) {
     if (request.method === 'GET' && POSTER_PATH.test(url.pathname) && before.owner) {
       const cached = await serial(async () => {
         if ((await state()).owner !== before.owner) return undefined
-        return (await caches.open(POSTERS)).match(request)
-      })
+        const cache = await openCache(POSTERS)
+        return cache ? cache.match(request) : undefined
+      }).catch(() => undefined)
       if (cached) return cached
     }
     throw error
@@ -121,11 +138,15 @@ self.addEventListener('fetch', (event) => {
   }
   if (request.method !== 'GET') return
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(async () =>
-      (await caches.open(SHELL)).match('/offline.html')))
+    event.respondWith(fetch(request).catch(async () => {
+      const cache = await openCache(SHELL)
+      return (cache && await cache.match('/offline.html')) || Response.error()
+    }))
   } else if (PRECACHE.includes(url.pathname)) {
-    event.respondWith((async () => (await (await caches.open(SHELL)).match(url.pathname))
-      || fetch(request))())
+    event.respondWith((async () => {
+      const cache = await openCache(SHELL)
+      return (cache && await cache.match(url.pathname)) || fetch(request)
+    })())
   }
 })
 self.addEventListener('message', (event) => {
@@ -133,15 +154,15 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'SESSION') {
     const owner = event.data.session
     if (owner === null || (typeof owner === 'string' && owner.length <= 100)) {
-      event.waitUntil(serial(() => changeOwner(owner)))
+      event.waitUntil(serial(() => changeOwner(owner)).catch(() => {}))
     }
   } else if (event.data?.type === 'CLEAR_POSTERS') {
     event.waitUntil(serial(async () => {
       const data = await state()
-      await caches.delete(POSTERS)
+      await caches.delete(POSTERS).catch(() => {})
       await save({ ...data, items: [], revision: (data.revision || 0) + 1 })
       event.ports[0]?.postMessage({ ok: true })
-    }))
+    }).catch(() => {}))
   } else if (event.data?.type === 'CLEAR_NOTIFICATIONS') {
     event.waitUntil(serial(async () => {
       if ((await state()).owner === event.data.session) await closeNotifications()
@@ -167,7 +188,8 @@ self.addEventListener('message', (event) => {
       if (url.origin !== self.location.origin || !POSTER_PATH.test(url.pathname)) return
       const existing = await serial(async () => {
         if (!(await state()).owner) return null
-        return (await caches.open(POSTERS)).match(url.href)
+        const cache = await openCache(POSTERS)
+        return cache ? cache.match(url.href) : null
       })
       // The browser can reuse an image in memory without a service-worker fetch.
       // Refill an evicted/cleared poster only after a fresh authenticated request.
@@ -176,7 +198,8 @@ self.addEventListener('message', (event) => {
       }
       await serial(async () => {
         const data = await state()
-        if (!data.owner || !(await (await caches.open(POSTERS)).match(url.href))) return
+        const cache = await openCache(POSTERS)
+        if (!data.owner || !cache || !(await cache.match(url.href))) return
         data.items = data.items.filter((item) => item.url !== url.href)
         data.items.push({ url: url.href, title: String(event.data.title).slice(0, 200) })
         await save(data)
