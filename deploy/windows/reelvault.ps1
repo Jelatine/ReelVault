@@ -98,20 +98,28 @@ $uvArgs = @("run", "--offline", "--frozen", "--no-dev", "--with", "../native")
 if (-not (Test-Path "..\native\Cargo.toml")) {
     Fail "缺少 native 目录。请下载包含 native 源码的完整发布包或仓库，解压后重新运行 deploy\windows\start.cmd。"
 }
-Write-Host "正在检查 Rust 时间戳解析器，首次启动需要编译，请稍候..."
-$check = "import json, reelvault_native as n; n.parse_timing(json.dumps(dict(frames=[])).encode())"
+Write-Host "正在检查 Rust 扩展（时间戳解析与本地播放），首次启动需要编译，请稍候..."
+$check = @"
+import json, reelvault_native as n
+assert hasattr(n, 'serve_media'), 'reelvault_native.serve_media missing; rebuild native'
+n.parse_timing(json.dumps(dict(frames=[])).encode())
+print('ok', n.__file__)
+"@
 & $Uv @uvArgs python -c $check
 if ($LASTEXITCODE -ne 0) {
     Fail @"
-Rust 解析器构建或加载失败，服务未启动。请在 PowerShell 中检查以下步骤：
+Rust 扩展构建或加载失败（需要 parse_timing 与 serve_media），服务未启动。请在 PowerShell 中检查：
 1. 安装 Rust：winget install --id Rustlang.Rustup -e
 2. 安装 Visual Studio Build Tools：winget install --id Microsoft.VisualStudio.2022.BuildTools -e --interactive
    在安装器中勾选「使用 C++ 的桌面开发」，包含 MSVC 和 Windows SDK。
-3. 重新打开终端，执行 cargo --version 和 rustc --version，检查网络后在项目根目录重试 .\deploy\windows\start.cmd。
-   如果仍失败，请查看前台启动时 uv 输出的具体错误。
+3. 确认仓库含最新 native 源码（含 serve_media），重新打开终端后执行：
+   cd backend
+   uv cache clean reelvault-native
+   uv run --offline --frozen --no-dev --with ../native python -c "import reelvault_native as n; print(hasattr(n,'serve_media'), n.__file__)"
+4. 再在项目根目录重试 .\deploy\windows\start.cmd。若仍失败，请查看前台 uv/cargo 的具体错误。
 "@
 }
-Write-Host "Rust 时间戳解析器已就绪，HTTP 服务由 Python 提供。"
+Write-Host "Rust 扩展已就绪（含本地播放），HTTP 服务由 Python 提供。"
 $uvArgs += @("python", "-m", "reelvault")
 
 # ------------------------------------------------------------------ install

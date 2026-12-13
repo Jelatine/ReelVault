@@ -92,7 +92,10 @@ class MediaServer:
             import reelvault_native
 
             if not hasattr(reelvault_native, "serve_media"):
-                log.info("使用标准流媒体回退：reelvault_native.serve_media 不可用")
+                log.info(
+                    "使用标准流媒体回退：当前 reelvault_native 缺少 serve_media"
+                    "（多半是旧构建，请重新编译 native 扩展）"
+                )
                 return None
         except (ImportError, OSError) as exc:
             log.info("使用标准流媒体回退：无法导入 reelvault_native（%s）", exc)
