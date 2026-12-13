@@ -92,35 +92,72 @@ if (-not $static) {
     Fail "尚未构建前端。使用发布包，或在源码目录运行：cd frontend; npm ci; npm run build"
 }
 
-Set-Location $Backend
-$env:CARGO_NET_OFFLINE = "true"
-$uvArgs = @("run", "--offline", "--frozen", "--no-dev", "--with", "../native")
-if (-not (Test-Path "..\native\Cargo.toml")) {
+$Native = Join-Path $Root "native"
+$NativeLib = Join-Path $Native "src\lib.rs"
+$NativeMedia = Join-Path $Native "src\media.rs"
+if (-not (Test-Path (Join-Path $Native "Cargo.toml"))) {
     Fail "缺少 native 目录。请下载包含 native 源码的完整发布包或仓库，解压后重新运行 deploy\windows\start.cmd。"
 }
-Write-Host "正在检查 Rust 扩展（时间戳解析与本地播放），首次启动需要编译，请稍候..."
+if (-not (Test-Path $NativeMedia) -or -not (Select-String -Path $NativeLib -Pattern "serve_media" -Quiet)) {
+    Fail @"
+native 源码过旧或不完整（缺少 serve_media / media.rs）。
+请在仓库根目录执行 git pull 获取最新代码后再启动。
+"@
+}
+
+Set-Location $Backend
+$env:CARGO_NET_OFFLINE = "true"
+$Python = Join-Path $Backend ".venv\Scripts\python.exe"
+# Avoid `uv sync` on every launch: it would remove the separately installed native wheel.
+if (-not (Test-Path $Python)) {
+    Write-Host "正在创建 Python 环境..."
+    & $Uv sync --offline --frozen --no-dev
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Python)) {
+        Fail "uv sync 失败，未找到 backend\.venv\Scripts\python.exe。"
+    }
+}
+
 $check = @"
 import json, reelvault_native as n
-assert hasattr(n, 'serve_media'), 'reelvault_native.serve_media missing; rebuild native'
+assert hasattr(n, 'serve_media'), f'serve_media missing in {getattr(n, "__file__", n)}: {dir(n)}'
 n.parse_timing(json.dumps(dict(frames=[])).encode())
 print('ok', n.__file__)
 "@
-& $Uv @uvArgs python -c $check
+& $Python -c $check 2>$null
 if ($LASTEXITCODE -ne 0) {
-    Fail @"
-Rust 扩展构建或加载失败（需要 parse_timing 与 serve_media），服务未启动。请在 PowerShell 中检查：
+    Write-Host "正在编译并重装 Rust 扩展（含本地播放），首次或升级时需要几分钟..."
+    # Stale 0.1.0 wheels only had parse_timing; 0.2.0 includes serve_media.
+    & $Uv cache clean reelvault-native 2>$null | Out-Null
+    Set-Location $Native
+    if (Get-Command uvx -ErrorAction SilentlyContinue) {
+        & uvx --offline maturin==1.16.0 build --locked --release -i $Python
+    } else {
+        & $Uv tool run --from maturin==1.16.0 maturin build --locked --release -i $Python
+    }
+    if ($LASTEXITCODE -ne 0) {
+        Fail @"
+Rust 扩展编译失败，服务未启动。请在 PowerShell 中检查：
 1. 安装 Rust：winget install --id Rustlang.Rustup -e
 2. 安装 Visual Studio Build Tools：winget install --id Microsoft.VisualStudio.2022.BuildTools -e --interactive
    在安装器中勾选「使用 C++ 的桌面开发」，包含 MSVC 和 Windows SDK。
-3. 确认仓库含最新 native 源码（含 serve_media），重新打开终端后执行：
-   cd backend
-   uv cache clean reelvault-native
-   uv run --offline --frozen --no-dev --with ../native python -c "import reelvault_native as n; print(hasattr(n,'serve_media'), n.__file__)"
-4. 再在项目根目录重试 .\deploy\windows\start.cmd。若仍失败，请查看前台 uv/cargo 的具体错误。
+3. 重新打开终端，执行 cargo --version 与 rustc --version，再重试 start.cmd。
+   若仍失败，请查看上方 maturin/cargo 的具体错误。
 "@
+    }
+    Set-Location $Backend
+    $wheels = Join-Path $Native "target\wheels"
+    & $Uv pip install --python $Python --reinstall --no-index --find-links $wheels "reelvault-native==0.2.0"
+    if ($LASTEXITCODE -ne 0) {
+        Fail "Rust 扩展安装失败（reelvault-native==0.2.0）。请查看上方 uv pip 输出。"
+    }
+    & $Python -c $check
+    if ($LASTEXITCODE -ne 0) {
+        Fail "Rust 扩展已安装但仍缺少 serve_media。请把上面的 Python 报错完整复制以便排查。"
+    }
 }
 Write-Host "Rust 扩展已就绪（含本地播放），HTTP 服务由 Python 提供。"
-$uvArgs += @("python", "-m", "reelvault")
+# Use the project venv (with the reinstalled native wheel), not --with path cache.
+$uvArgs = @("run", "--offline", "--frozen", "--no-dev", "python", "-m", "reelvault")
 
 # ------------------------------------------------------------------ install
 
