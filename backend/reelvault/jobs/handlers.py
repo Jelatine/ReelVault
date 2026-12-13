@@ -20,7 +20,7 @@ from ..locations import library_root, location_of
 from ..media import chapters, derive, ops
 from ..media.adjust import plan_adjust
 from ..media.animation import plan_animation
-from ..media.assets import audio_asset, image_asset, lut_asset, subtitle_asset
+from ..media.assets import audio_asset, image_asset, lut_asset
 from ..media.color import needs_tone_mapping, reencodes_video, sdr_commands
 from ..media.composite import plan_composite
 from ..media.detect import (
@@ -37,7 +37,6 @@ from ..media.probe import MediaInfo, probe
 from ..media.quality import measure_quality
 from ..media.quality import metric as quality_metric
 from ..media.scenes import SceneParams, detect_scenes, source_signature
-from ..media.subtitles import plan_subtitle
 from ..media.timing import merge_spans, snap_cut, timing_index
 from ..media.transfer import move_output
 from ..media.validation import validate_output
@@ -267,11 +266,6 @@ async def edit(ctx: JobContext, job: Job) -> None:
             asset = image_asset(db, s, params)
         if asset and job.params.get("image_sha256", asset.sha256) != asset.sha256:
             raise RuntimeError("图片素材版本已变化")
-    if isinstance(params, ops.SubtitleParams):
-        with ctx.db() as db:
-            asset = subtitle_asset(db, s, params)
-        if asset and job.params.get("subtitle_sha256", asset.sha256) != asset.sha256:
-            raise RuntimeError("字幕素材版本已变化")
     if isinstance(params, ops.AudioParams):
         with ctx.db() as db:
             asset = audio_asset(db, s, params)
@@ -437,10 +431,6 @@ async def edit(ctx: JobContext, job: Job) -> None:
                 if measurements:
                     _set_job(ctx, job.id, params={**job.params, **measurements})
                 plan = ops.plan_audio(params, sources[0], out, audio_input, measured, noise_floor)
-            case ops.SubtitleParams():
-                plan = plan_subtitle(
-                    params, sources[0], out, tmp, abs_path(s, asset.file_path) if asset else None
-                )
             case ops.WatermarkParams():
                 plan = plan_watermark(
                     params, sources[0], out, tmp, abs_path(s, asset.file_path) if asset else None

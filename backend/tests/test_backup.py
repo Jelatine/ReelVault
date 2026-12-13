@@ -43,19 +43,6 @@ def test_online_export_offline_restore(
         lut = client.post(
             "/api/lut-assets", files={"file": ("identity.cube", b"LUT_1D_SIZE 2\n0 0 0\n1 1 1\n")}
         ).json()
-        subtitle = client.post(
-            "/api/subtitle-assets",
-            files={
-                "file": ("captions.srt", b"1\n00:00:00,000 --> 00:00:03,000\nRestored caption\n")
-            },
-        ).json()
-        assert (
-            client.post(
-                f"/api/videos/{video['id']}/subtitles",
-                json={"asset_id": subtitle["id"], "label": "English", "language": "en"},
-            ).status_code
-            == 200
-        )
         client.patch(f"/api/videos/{video['id']}", json={"rating": 5, "favorite": True})
         collection = client.post(
             "/api/collections", json={"name": "恢复测试", "video_ids": [video["id"]]}
@@ -107,10 +94,6 @@ def test_online_export_offline_restore(
         )
         assert client.get(f"/api/videos/{video['id']}/playback").json()["position"] == 1.5
         assert client.get(f"/api/videos/{video['id']}/stream").status_code == 200
-        assert client.get(f"/api/videos/{video['id']}/subtitles").json()[0]["label"] == "English"
-        assert client.get("/api/content-search?q=Restored%20caption").json()["total"] == 1
-        (target.assets_dir / f"{subtitle['id']}.webvtt").unlink()
-        assert "Restored caption" in client.get(f"/api/subtitle-assets/{subtitle['id']}/vtt").text
         assert client.get("/api/lut-assets").json()[0] == lut
         assert (target.assets_dir / f"{lut['id']}.cube").is_file()
         assert len(client.get("/api/auth/sessions").json()) == 1

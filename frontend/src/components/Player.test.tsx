@@ -61,7 +61,7 @@ afterEach(() => {
 })
 
 test('dashboard resume waits for media readiness and restores history only once', async () => {
-  vi.mocked(api.get).mockImplementation(async (url) => url.endsWith('/subtitles') ? [] : { position: 25, play_count: 2, last_played_at: null })
+  vi.mocked(api.get).mockImplementation(async () => ({ position: 25, play_count: 2, last_played_at: null }))
   media.currentTime = 0; media.state.canPlay = false
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><Player resumePlayback video={{ id: 'resume-dashboard', duration: 90, container: 'mp4', stream_url: '/stream' } as Video} /></QueryClientProvider>)
@@ -81,7 +81,7 @@ test('dashboard resume waits for media readiness and restores history only once'
 
 test('resume, count once per opening, report every ten seconds and flush on exit', async () => {
   const history = { position: 37, play_count: 2, last_played_at: null }
-  vi.mocked(api.get).mockImplementation(async (url) => url.endsWith('/subtitles') ? [] : history)
+  vi.mocked(api.get).mockImplementation(async () => history)
   vi.mocked(api.post).mockResolvedValue({ ...history, play_count: 3 })
   vi.mocked(api.put).mockResolvedValue(history)
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response())

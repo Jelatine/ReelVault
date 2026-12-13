@@ -9,7 +9,7 @@ vi.mock('../lib/queries', async (original) => ({ ...(await original<typeof impor
   useJobs: () => ({ data: [] }), useFolders: () => ({ data: [] }),
   useVideo: (id: string) => ({ data: { id, title: id, description: '', tags: [], status: 'ready', deleted_at: null,
     duration: 120, cover_time: 0, size: 10, width: 320, height: 240, fps: 25, created_at: '2026-10-05T00:00:00Z', stream_url: `/${id}`,
-    media: id === 'vfr' ? { subtitle_count: 0, variable_frame_rate: true, nominal_fps: 30 } : undefined } }),
+    media: id === 'vfr' ? { variable_frame_rate: true, nominal_fps: 30 } : undefined } }),
 }))
 vi.mock('../lib/collections', async (original) => ({ ...(await original<typeof import('../lib/collections')>()),
   useCollection: () => ({ data: { id: 7, name: '连续播放', count: 3, items: [

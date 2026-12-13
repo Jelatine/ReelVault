@@ -22,7 +22,6 @@ SAME_TIMELINE = (
     ops.AudioParams,
     ops.AdjustParams,
     ops.WatermarkParams,
-    ops.SubtitleParams,
 )
 
 

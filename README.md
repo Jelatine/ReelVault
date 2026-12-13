@@ -1,6 +1,6 @@
 # ReelVault
 
-本分支仅使用本地媒体和随应用打包的资源。已移除在线更新、链接导入、视觉与语音模型、对象存储。字幕搜索仍支持本地字幕。旧库如有仅存于远端的原片，请在切换前用旧版本导出到本地并备份数据库。本版本不会下载或删除远端文件。
+本分支仅使用本地媒体和随应用打包的资源。已移除在线更新、链接导入、视觉与语音模型、对象存储。已移除字幕播放、搜索和烧录功能，旧库的字幕文件和记录仍保留。旧库如有仅存于远端的原片，请在切换前用旧版本导出到本地并备份数据库。本版本不会下载或删除远端文件。
 
 离线运行需预先安装 Python、uv、Node.js、FFmpeg 和 ffprobe。已有依赖时运行 `make build`，再运行 `cd backend && uv run --offline --frozen reelvault`。离线安装需预备与锁文件和平台匹配的 npm 和 uv 缓存。Docker 镜像构建及云端 CI 使用独立的构建环境。
 
@@ -168,7 +168,7 @@ sudo nano /etc/reelvault/reelvault.env && sudo systemctl restart reelvault
 brew install ffmpeg-full uv node git
 ```
 
-`ffmpeg-full` 包含字幕烧录所需的 libass。若 Homebrew 提示尚未链接，可用 `brew link ffmpeg-full`；已链接旧版时先 `brew unlink ffmpeg`。也可设置 `REELVAULT_FFMPEG` / `REELVAULT_FFPROBE` 为其完整路径。
+若 Homebrew 提示尚未链接，可用 `brew link ffmpeg-full`；已链接旧版时先 `brew unlink ffmpeg`。也可设置 `REELVAULT_FFMPEG` / `REELVAULT_FFPROBE` 为其完整路径。
 
 uv 会自动下载项目所需的 Python 3.12，无需单独安装 Python。
 
@@ -339,14 +339,6 @@ data/
 └── tmp/                # 分片上传与任务临时文件
 ```
 
-### 字幕
-
-在详情页「更多 → 字幕」上传 SRT、ASS 或 VTT（不超过 5 MiB），选择名称与语言后自动添加外挂轨道。播放器字幕按钮可开关字幕，设置菜单可切换语言；浏览器使用转换后的 WebVTT，ASS 的字体、位置和特效仅在烧录输出中保留。UTF-8 为默认编码，也可指定 UTF-16 或 GB18030/GBK。
-
-MKV 内封文本字幕按轨道列出，支持浏览器显示和烧录；图像字幕只能烧录。烧录重新编码画面，输出 MP4，可选择 CRF 并使用编辑预设、批处理和历史重放。外挂字幕时间轴对应当前视频；剪辑或替换视频后需重新核对字幕时间。
-
-FFmpeg 必须包含 `subtitles` / libass（用 `ffmpeg -hide_banner -h filter=subtitles` 检查）。Docker 与 Ubuntu 安装脚本安装 DejaVu 和 Noto CJK 字体；macOS 使用系统字体，缺少 ASS 指定字体时可能采用替代字体。字幕原文件保存在 `assets/` 并校验摘要，WebVTT 缓存可再生成。备份时复制整个 `assets/`；仍挂在视频上或被任务、预设、历史引用的素材不能删除。
-
 ### 水印与文字
 
 在详情页「更多 → 水印」选择图片或文字叠加。图片支持静态 PNG/JPEG/WebP（最大 10 MiB、4096×4096），解码并保存为 PNG，保留透明通道。图片宽度按视频宽度百分比设置，保持比例并限制在画面内，不透明度与图片原有 alpha 相乘。
@@ -409,7 +401,7 @@ FFmpeg 需包含 `eq`、`lut1d`、`lut3d`、`hqdn3d`、`vidstabdetect` 和 `vids
 
 文件自带的章节（MP4/MKV 等容器章节，入库时随 `ffprobe -show_chapters` 读取，旧视频首次打开书签面板时补读）同样显示在章节菜单中，优先级介于场景章节与手动章节之间；面板可将它们「导入为可编辑章节」，已有同一时间手动章节的跳过。
 
-编辑输出写入章节：提交编辑时记录当前用户的手动章节与有效的场景章节，任务执行时与源文件章节合并，并按编辑换算时间后用 ffmetadata 写入 MP4/MOV/MKV/WebM 输出——剪辑（多段时只保留落在片段内的部分，被剪掉区间隔开的同一章节合并）、变速、混合编辑的截取与变速、无转场合并（无章节的源以视频标题作为一个章节）分别换算；旋转、裁切、压缩、调色、水印、字幕、音频处理等不改时间轴的编辑原样保留；转场合并、片段效果、画中画、动图与提取音频不写章节。没有任何章节时输出不带章节，避免沿用源文件未换算的章节。历史重新生成不包含章节。
+编辑输出写入章节：提交编辑时记录当前用户的手动章节与有效的场景章节，任务执行时与源文件章节合并，并按编辑换算时间后用 ffmetadata 写入 MP4/MOV/MKV/WebM 输出——剪辑（多段时只保留落在片段内的部分，被剪掉区间隔开的同一章节合并）、变速、混合编辑的截取与变速、无转场合并（无章节的源以视频标题作为一个章节）分别换算；旋转、裁切、压缩、调色、水印、音频处理等不改时间轴的编辑原样保留；转场合并、片段效果、画中画、动图与提取音频不写章节。没有任何章节时输出不带章节，避免沿用源文件未换算的章节。历史重新生成不包含章节。
 
 书签与手动章节按用户隔离，保存于数据库（迁移 `0014`），数据库备份包含其时间和备注。源文件名称、大小或修改时间变化后旧书签保留在列表中，但不再提供跳转与进度条标记；调整时间并保存可重新用于当前视频。修改海报不会使个人书签失效。移至回收站后保留，恢复后继续使用；永久删除视频时级联删除书签。
 
@@ -423,7 +415,7 @@ FFmpeg 需包含 `eq`、`lut1d`、`lut3d`、`hqdn3d`、`vidstabdetect` 和 `vids
 
 ## 开发
 
-需要 Python 3.12（由 uv 自动管理）、Node.js 22+、ffmpeg。macOS 下用 `brew install ffmpeg-full uv node` 安装；FFmpeg 须包含 libass/subtitles 滤镜。
+需要 Python 3.12（由 uv 自动管理）、Node.js 22+、ffmpeg。macOS 下用 `brew install ffmpeg-full uv node` 安装。
 
 ```bash
 make install   # 安装前后端依赖

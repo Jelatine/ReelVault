@@ -152,3 +152,24 @@ def test_mixed_preset_batch_replace(client: TestClient, samples: dict[str, Path]
         assert (result["width"], result["height"]) == (240, 320)
         assert result["audio_codec"] is None
     assert client.get("/api/videos?trash=true").json()["total"] == 2
+
+
+def test_retired_subtitle_preset_is_preserved_but_unavailable(client: TestClient) -> None:
+    from reelvault.models import EditPreset
+
+    video_id = seed_video(client)
+    edit = {"op": "subtitle", "embedded_index": 1}
+    with client.app.state.sessionmaker() as db:
+        preset = EditPreset(name="Legacy", edit=edit)
+        db.add(preset)
+        db.commit()
+        preset_id = preset.id
+    assert all(p["id"] != preset_id for p in client.get("/api/edit-presets").json())
+    response = client.post(
+        "/api/jobs/batch", json={"video_ids": [video_id], "preset_id": preset_id}
+    )
+    assert response.status_code == 404
+    assert client.post(f"/api/videos/{video_id}/edit", json={"edit": edit}).status_code == 422
+    assert client.get(f"/api/videos/{video_id}/subtitles").status_code == 404
+    with client.app.state.sessionmaker() as db:
+        assert db.get(EditPreset, preset_id).edit == edit

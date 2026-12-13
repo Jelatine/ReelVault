@@ -10,7 +10,6 @@ import AnalysisProgress from './AnalysisProgress'
 import PresetControls from './PresetControls'
 import { OutputFields } from './OutputFields'
 import AudioPanel from './AudioPanel'
-import SubtitlePanel from './SubtitlePanel'
 import WatermarkPanel from './WatermarkPanel'
 import AnimationPanel from './AnimationPanel'
 import AdjustPanel from './AdjustPanel'
@@ -20,7 +19,7 @@ import CompositePanel from './CompositePanel'
 const RATIOS: Record<string, number | null> = { free: null, '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1, '4:3': 4 / 3, '3:4': 3 / 4 }
 const tools = () => [
   { value: 'crop', label: tr("裁切画面") }, { value: 'speed', label: tr("变速") },
-  { value: 'audio', label: tr("音频") }, { value: 'subtitle', label: tr("字幕") },
+  { value: 'audio', label: tr("音频") },
   { value: 'watermark', label: tr("水印") }, { value: 'animation', label: tr("动图") },
   { value: 'adjust', label: tr("画面调整") }, { value: 'effect', label: tr("片段效果") },
   { value: 'composite', label: tr("拼接") }, { value: 'convert', label: tr("格式") },
@@ -186,7 +185,6 @@ export default function MorePanel({ video, setOverlay, currentTime, pause }: Edi
       {tool === 'composite' && <CompositePanel video={video} />}
       {tool === 'effect' && <EffectPanel video={video} currentTime={currentTime} />}
       {tool === 'adjust' && <AdjustPanel videoId={video.id} />}
-      {tool === 'subtitle' && <SubtitlePanel videoId={video.id} />}
       {tool === 'watermark' && <WatermarkPanel video={video} />}
       {tool === 'animation' && <AnimationPanel video={video} currentTime={currentTime} pause={pause} />}
     </Stack>

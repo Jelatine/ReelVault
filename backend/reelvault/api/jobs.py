@@ -19,7 +19,7 @@ from ..errors import APIError
 from ..jobs.manager import JobManager, add_log
 from ..library import abs_path
 from ..media import ops
-from ..media.assets import AssetError, audio_asset, image_asset, lut_asset, subtitle_asset
+from ..media.assets import AssetError, audio_asset, image_asset, lut_asset
 from ..media.capabilities import missing_components
 from ..media.ffmpeg import AV1_TWO_PASS_UNSUPPORTED
 from ..models import EditPreset, Job, JobLog, Video
@@ -43,15 +43,11 @@ class EditBody(BaseModel):
 
 
 def asset_params(db: Session, settings: Settings, edit: ops.EditParams) -> dict[str, Any]:
-    if not isinstance(
-        edit, (ops.AudioParams, ops.SubtitleParams, ops.WatermarkParams, ops.AdjustParams)
-    ):
+    if not isinstance(edit, (ops.AudioParams, ops.WatermarkParams, ops.AdjustParams)):
         return {}
     try:
         if isinstance(edit, ops.AudioParams):
             asset = audio_asset(db, settings, edit)
-        elif isinstance(edit, ops.SubtitleParams):
-            asset = subtitle_asset(db, settings, edit)
         elif isinstance(edit, ops.AdjustParams):
             asset = lut_asset(db, settings, edit)
         else:
@@ -96,7 +92,11 @@ class PresetBody(BaseModel):
 
 @router.get("/edit-presets")
 def list_presets(db: Session = Depends(get_db, scope="function")) -> list[dict[str, Any]]:
-    return [preset_dict(p) for p in db.scalars(select(EditPreset).order_by(EditPreset.name))]
+    return [
+        preset_dict(p)
+        for p in db.scalars(select(EditPreset).order_by(EditPreset.name))
+        if p.edit.get("op") != "subtitle"
+    ]
 
 
 def save_preset(db: Session, body: PresetBody, preset: EditPreset | None = None) -> EditPreset:
@@ -189,7 +189,7 @@ def batch_edit(
     edit = body.edit
     if body.preset_id is not None:
         preset = db.get(EditPreset, body.preset_id)
-        if preset is None:
+        if preset is None or preset.edit.get("op") == "subtitle":
             raise APIError(404, "预设不存在", code="preset_not_found")
         edit = TypeAdapter(ops.EditParams).validate_python(preset.edit)
     assert edit is not None
@@ -394,7 +394,9 @@ async def retry_job(
             raise APIError(
                 409, "该任务已保存输出，请查看结果，避免重复修改", code="job_output_already_saved"
             )
-        if old.kind not in jobs.handlers:
+        if old.kind not in jobs.handlers or (
+            old.kind == "edit" and (old.params.get("edit") or {}).get("op") == "subtitle"
+        ):
             raise APIError(409, "此任务类型不支持重试", code="job_retry_unsupported")
         if db.scalar(
             select(Job.id).where(

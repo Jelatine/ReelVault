@@ -150,7 +150,6 @@ def media_details(meta: dict[str, Any]) -> dict[str, Any]:
         "dolby_vision_profile",
     )
     details = {key: meta[key] for key in keys if meta.get(key)}
-    details["subtitle_count"] = len(meta.get("subtitle_streams") or [])
     return details
 
 

@@ -178,19 +178,6 @@ class AudioParams(BaseModel):
         return self
 
 
-class SubtitleParams(BaseModel):
-    op: Literal["subtitle"] = "subtitle"
-    subtitle_asset_id: str | None = Field(None, pattern=r"^[a-f0-9]{32}$")
-    embedded_index: int | None = Field(None, ge=0, le=1000)
-    crf: int = Field(20, ge=0, le=51)
-
-    @model_validator(mode="after")
-    def one_source(self) -> SubtitleParams:
-        if (self.subtitle_asset_id is None) == (self.embedded_index is None):
-            raise ValueError("请选择一份外挂字幕或一条内封字幕")
-        return self
-
-
 class AnimationParams(BaseModel):
     op: Literal["animation"] = "animation"
     format: Literal["gif", "webp"] = "gif"
@@ -359,7 +346,6 @@ EditParams = Annotated[
     | ExtractAudioParams
     | EmbedCoverParams
     | AudioParams
-    | SubtitleParams
     | WatermarkParams
     | AnimationParams
     | AdjustParams
@@ -383,7 +369,6 @@ OP_LABELS = {
     "extract_audio": "提取音频",
     "embed_cover": "写入封面",
     "audio": "音频处理",
-    "subtitle": "烧录字幕",
     "watermark": "水印与文字",
     "animation": "导出动图",
     "adjust": "画面调整",

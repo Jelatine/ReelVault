@@ -21,7 +21,6 @@ import './player-markers.css'
 import QualityMenuItems from './QualityMenuItems'
 import type { Bookmark, Chapter } from '../lib/bookmarks'
 import { usePlaybackPreferences, validLoop, type LoopRange } from '../lib/playback'
-import { useSubtitles } from '../lib/subtitles'
 import Hls from 'hls.js'
 
 interface Props {
@@ -96,7 +95,6 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
   const qc = useQueryClient()
   const { preferences, save } = usePlaybackPreferences()
   const looping = validLoop(loopRange, video.duration)
-  const subtitles = useSubtitles(video.id)
   const endpoint = `/api/videos/${video.id}/playback`
   const history = useQuery({
     queryKey: ['playback', video.id],
@@ -147,7 +145,6 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
   return (
     <>
     {sourceError && sourceError.url === hlsUrl && hlsUrl && <Text role="alert" size="sm" c="red">{tr("自适应播放失败：")}{sourceError.message}{tr("。可在下方改用原始播放。")}</Text>}
-    {subtitles.error && <Text size="xs" c="red">{tr("字幕载入失败：")}{subtitles.error.message}</Text>}
     {history.data && !video.deleted_at && (
       <Group mb="xs">
         {!hasPlayed && history.data.position > 1 && history.data.position < video.duration - 1 && (
@@ -254,9 +251,6 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
     >
       <MediaProvider mediaProps={nativeProps}>
         {!!chapters.length && <Track key={chapterVtt(chapters)} kind="chapters" type="vtt" content={chapterVtt(chapters)} label={tr("章节")} default />}
-        {subtitles.data?.filter((track) => track.playable && track.url).map((track) => <Track
-          key={track.id} src={track.url!} kind="subtitles" type="vtt" label={track.label} language={track.language}
-        />)}
         {video.poster_url && <Poster className="vds-poster" src={video.poster_url} alt="" />}
       </MediaProvider>
       <DefaultVideoLayout
@@ -264,7 +258,7 @@ const Player = forwardRef<MediaPlayerInstance, Props>(function Player({ video, o
         noGestures={touch}
         noScrubGesture={touch}
         icons={defaultLayoutIcons}
-        slots={{ qualityMenuItemsStart: <QualityMenuItems />, afterTimeSlider: <PlayerMarkers bookmarks={bookmarks} chapters={chapters} duration={video.duration}
+        slots={{ captionButton: null, captions: null, qualityMenuItemsStart: <QualityMenuItems />, afterTimeSlider: <PlayerMarkers bookmarks={bookmarks} chapters={chapters} duration={video.duration}
           seek={(time) => { if (player.current) player.current.currentTime = time }} /> }}
         thumbnails={video.thumbnails_url ?? undefined}
         playbackRates={[0.5, 0.75, 1, 1.25, 1.5, 2, 3]}

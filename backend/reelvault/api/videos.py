@@ -723,7 +723,7 @@ async def video_timing(
     db: Session = Depends(get_db, scope="function"),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, list[float] | int]:
-    video = get_video(db, video_id)
+    video = await run_in_threadpool(_media_source, db, video_id)
     if video.status != "ready":
         raise APIError(409, "请等待视频处理完成后载入帧索引", code="video_not_ready")
     try:
@@ -924,7 +924,7 @@ async def frame(
     settings: Settings = Depends(get_settings),
 ) -> Response:
     """Full-resolution screenshot at time `t`."""
-    video = get_video(db, video_id)
+    video = await run_in_threadpool(_media_source, db, video_id)
     src = local_original(settings, video.file_path)
     out = settings.tmp_dir / f"frame-{new_id()}.jpg"
     try:
@@ -945,7 +945,7 @@ async def frame(
     )
 
 
-def _cover_source(db: Session, video_id: str) -> Video:
+def _media_source(db: Session, video_id: str) -> Video:
     video = get_video(db, video_id)
     db.expunge(video)
     db.rollback()  # Release the connection while reading media.
@@ -993,7 +993,7 @@ async def set_cover_from_time(
     db: Session = Depends(get_db, scope="function"),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    video = await run_in_threadpool(_cover_source, db, video_id)
+    video = await run_in_threadpool(_media_source, db, video_id)
     src = await run_in_threadpool(local_original, settings, video.file_path)
     try:
         async with _cover_output(settings, video) as out:
@@ -1037,7 +1037,7 @@ async def upload_cover(
     db: Session = Depends(get_db, scope="function"),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    video = await run_in_threadpool(_cover_source, db, video_id)
+    video = await run_in_threadpool(_media_source, db, video_id)
     tmp = settings.tmp_dir / f"cover-{new_id()}{Path(file.filename or 'x.jpg').suffix[:8]}"
     try:
         async with aiofiles.open(tmp, "wb") as f:

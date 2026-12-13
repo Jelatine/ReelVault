@@ -68,7 +68,7 @@ export default function SearchBox({ inputRef }: { inputRef: RefObject<HTMLInputE
     if (value.trim()) { next.set('q', value.trim()); if (value.trim().length <= 512) remember.mutate(value.trim()) }
     else next.delete('q')
     next.delete('page')
-    const searchPath = location.pathname === '/content' ? location.pathname : '/library'
+    const searchPath = '/library'
     const searchURL = searchPath + (next.size ? `?${next.toString()}` : '')
     setPendingSearches(current => ({ ...current, [searchURL]: draftRevision }))
     setLatestSearchURL(searchURL)

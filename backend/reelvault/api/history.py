@@ -15,7 +15,7 @@ from ..errors import APIError
 from ..jobs.manager import JobManager, job_to_dict
 from ..library import abs_path
 from ..media import ops
-from ..media.assets import AssetError, audio_asset, image_asset, lut_asset, subtitle_asset
+from ..media.assets import AssetError, audio_asset, image_asset, lut_asset
 from ..models import Video
 from .deps import get_jobs, get_settings
 from .videos import get_video
@@ -97,10 +97,7 @@ def history(
             except (AssetError, ValueError) as error:
                 asset_error = str(error)
         if (video.edit_params or {}).get("op") == "subtitle":
-            try:
-                subtitle_asset(db, settings, ops.SubtitleParams.model_validate(video.edit_params))
-            except (AssetError, ValueError) as error:
-                asset_error = str(error)
+            asset_error = "该编辑类型已停用"
         if (video.edit_params or {}).get("op") == "audio":
             try:
                 audio_asset(db, settings, ops.AudioParams.model_validate(video.edit_params))
@@ -138,7 +135,7 @@ def recreate(
 ) -> dict[str, Any]:
     video = get_video(db, video_id, allow_deleted=True)
     sources = sources_of(video)
-    if not video.edit_params or not sources:
+    if not video.edit_params or video.edit_params.get("op") == "subtitle" or not sources:
         raise APIError(400, "该视频没有可重新生成的编辑记录", code="history_missing")
     resolved = []
     for source in sources:
@@ -153,7 +150,6 @@ def recreate(
         resolved.append({**source, "id": state["id"]})
     edit: ops.EditParams = TypeAdapter(ops.EditParams).validate_python(video.edit_params)
     audio_sha256 = None
-    subtitle_sha256 = None
     image_sha256 = None
     lut_sha256 = None
     if isinstance(edit, ops.AdjustParams):
@@ -168,12 +164,6 @@ def recreate(
             image_sha256 = asset.sha256 if asset else None
         except AssetError as error:
             raise APIError(409, str(error), code="asset_invalid") from error
-    if isinstance(edit, ops.SubtitleParams):
-        try:
-            asset = subtitle_asset(db, settings, edit)
-            subtitle_sha256 = asset.sha256 if asset else None
-        except AssetError as error:
-            raise APIError(409, str(error), code="asset_invalid") from error
     if isinstance(edit, ops.AudioParams):
         try:
             asset = audio_asset(db, settings, edit)
@@ -186,7 +176,6 @@ def recreate(
     params = {
         "edit": edit.model_dump(),
         "audio_sha256": audio_sha256,
-        "subtitle_sha256": subtitle_sha256,
         "image_sha256": image_sha256,
         "lut_sha256": lut_sha256,
         "output": {"mode": "new", "title": f"{video.title} (重新生成)"[:255]},

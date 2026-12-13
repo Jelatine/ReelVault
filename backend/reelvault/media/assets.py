@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ..config import Settings
 from ..library import abs_path
 from ..models import MediaAsset
-from .ops import AdjustParams, AudioParams, SubtitleParams, WatermarkParams
+from .ops import AdjustParams, AudioParams, WatermarkParams
 
 
 class AssetError(ValueError):
@@ -20,16 +20,8 @@ def audio_asset(db: Session, settings: Settings, params: AudioParams) -> MediaAs
     return checked_asset(db, settings, params.audio_asset_id, "audio")
 
 
-def subtitle_asset(db: Session, settings: Settings, params: SubtitleParams) -> MediaAsset | None:
-    if params.subtitle_asset_id is None:
-        return None
-    return checked_asset(db, settings, params.subtitle_asset_id, "subtitle")
-
-
 def checked_asset(db: Session, settings: Settings, asset_id: str | None, kind: str) -> MediaAsset:
-    label = {"audio": "音频素材", "subtitle": "字幕素材", "image": "图片素材", "lut": "LUT 素材"}[
-        kind
-    ]
+    label = {"audio": "音频素材", "image": "图片素材", "lut": "LUT 素材"}[kind]
     asset = db.get(MediaAsset, asset_id)
     if asset is None or asset.kind != kind:
         raise AssetError(f"{label}不存在")

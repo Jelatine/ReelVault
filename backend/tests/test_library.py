@@ -19,7 +19,6 @@ def test_upload_probe_and_derived_assets(client: TestClient, samples: dict[str, 
     assert media["pix_fmt"] == "yuv420p" and media["video_profile"]
     assert media["video_level"] > 0 and media["video_bitrate"] > 0
     assert media["sample_rate"] > 0 and media["channels"] > 0 and media["audio_bitrate"] > 0
-    assert media["subtitle_count"] == 0
     for key in ("preview_url", "thumbnails_url"):
         r = client.get(v[key])
         assert r.status_code == 200 and len(r.content) > 0, key

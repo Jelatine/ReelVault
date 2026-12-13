@@ -64,7 +64,6 @@ export interface VideoMedia {
   channels?: number
   channel_layout?: string
   audio_bitrate?: number
-  subtitle_count: number
 }
 
 export interface VideoPage {

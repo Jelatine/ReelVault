@@ -32,7 +32,6 @@ const operationLabels = (): Record<string, string> => ({
   extract_audio: tr("提取音频"),
   embed_cover: tr("写入封面"),
   audio: tr("音频处理"),
-  subtitle: tr("烧录字幕"),
   watermark: tr("水印与文字"),
   animation: tr("导出动图"),
 })
@@ -74,8 +73,6 @@ export function useJobEvents(session: string | null, username: string) {
         qc.invalidateQueries({ queryKey: ['encoding'] })
         qc.invalidateQueries({ queryKey: ['hls'] })
         qc.invalidateQueries({ queryKey: ['playback-cache'] })
-        qc.invalidateQueries({ queryKey: ['subtitles'] })
-        qc.invalidateQueries({ queryKey: ['content-search'] })
         qc.invalidateQueries({ queryKey: ['hls-settings'] })
         qc.invalidateQueries({ queryKey: ['folders'] })
         qc.invalidateQueries({ queryKey: ['dashboard'] })

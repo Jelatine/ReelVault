@@ -161,7 +161,7 @@ function InfoPanel({ video }: { video: Video }) {
     qc.invalidateQueries({ queryKey: ['videos'] })
   }
 
-  const media: VideoMedia = video.media ?? { subtitle_count: 0 }
+  const media: VideoMedia = video.media ?? {}
   const depth = bitDepth(media.pix_fmt)
   const rows: [string, string][] = [
     [tr("时长"), formatDuration(video.duration, true)],
@@ -182,7 +182,6 @@ function InfoPanel({ video }: { video: Video }) {
       channelLabel(media.channels, media.channel_layout),
       formatBitrate(media.audio_bitrate),
     ].filter(Boolean).join(' · ') : tr("无音频")],
-    ...(media.subtitle_count ? [[tr("字幕"), tr("{{v0}} 条内封字幕", { v0: media.subtitle_count })] as [string, string]] : []),
     ...(video.integrity ? [[tr("完整性"), video.integrity.errors ? tr("发现 {{v0}} 处解码错误", { v0: video.integrity.errors }) : tr("完整解码未发现错误")] as [string, string]] : []),
     [tr("原文件名"), video.original_name || '-'],
     [tr("上传时间"), formatDate(video.created_at)],

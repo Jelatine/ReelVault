@@ -18,9 +18,9 @@ function show(media: Video['media']) {
 }
 
 test('automatic and uploaded covers are described', () => {
-  show({ subtitle_count: 0, auto_cover_time: 3.25 })
+  show({ auto_cover_time: 3.25 })
   expect(screen.getByText('当前为自动选取的封面（0:03.2）')).toBeDefined()
   cleanup()
-  show({ subtitle_count: 0, auto_cover_time: 3.25, custom_cover: true })
+  show({ auto_cover_time: 3.25, custom_cover: true })
   expect(screen.getByText('当前为上传的自定义封面')).toBeDefined()
 })

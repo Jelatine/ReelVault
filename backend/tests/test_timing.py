@@ -244,3 +244,23 @@ def test_rust_timing_logs(caplog: pytest.LogCaptureFixture) -> None:
     assert "frames=1 keyframes=1 elapsed_ms=" in caplog.text
     assert "falling back to Python (unsupported FFprobe frame timestamp)" in caplog.text
     assert "0.12345678" not in caplog.text
+
+
+def test_timing_releases_db_before_media_io(
+    client: TestClient,
+    settings: Settings,
+    samples: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from reelvault.api import videos
+
+    video_id = upload_ready(client, samples["a"])["id"]
+    with client.app.state.sessionmaker() as db:
+
+        async def read_index(*args: object, **kwargs: object) -> dict[str, list[float]]:
+            assert not db.in_transaction()
+            return {"keyframes": [0.0]}
+
+        monkeypatch.setattr(videos, "timing_index", read_index)
+        result = asyncio.run(videos.video_timing(video_id, fields="keys", db=db, settings=settings))
+        assert result == {"keyframes": [0.0]}

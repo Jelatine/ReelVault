@@ -235,7 +235,6 @@ function FfmpegFeatures({ features }: { features?: Record<string, boolean> | nul
     stabilize: tr("防抖"),
     lut: tr("LUT 调色"),
     denoise: tr("画面降噪"),
-    subtitle_burn: tr("烧录字幕"),
     text_watermark: tr("文字水印"),
     transitions: tr("合并转场"),
     crop_detect: tr("黑边检测"),

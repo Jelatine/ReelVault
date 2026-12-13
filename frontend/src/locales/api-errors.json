@@ -13,7 +13,7 @@
   },
   "asset_in_use": {
     "en": "This asset is used by a task, edit history or preset and cannot be deleted.",
-    "zh": "字幕被任务、历史或预设引用，不能删除"
+    "zh": "素材被任务、历史或预设引用，不能删除"
   },
   "asset_invalid": {
     "en": "An editing asset is invalid, missing or has changed.",
@@ -374,54 +374,6 @@
   "source_video_not_found": {
     "en": "The source video is missing or has been deleted.",
     "zh": "源视频不存在或已删除"
-  },
-  "subtitle_already_attached": {
-    "en": "These subtitles are already attached to this video.",
-    "zh": "这份字幕已添加到视频"
-  },
-  "subtitle_asset_invalid": {
-    "en": "The subtitle asset is invalid or unavailable.",
-    "zh": "字幕素材无效或不可用"
-  },
-  "subtitle_asset_not_found": {
-    "en": "This subtitle asset no longer exists.",
-    "zh": "字幕素材不存在"
-  },
-  "subtitle_conversion_failed": {
-    "en": "Cannot convert these subtitles. Check the file and FFmpeg.",
-    "zh": "字幕无法转换，请检查文件与 FFmpeg"
-  },
-  "subtitle_encoding_invalid": {
-    "en": "Choose the correct subtitle character encoding.",
-    "zh": "字幕编码不匹配，请选择正确编码"
-  },
-  "subtitle_format_unsupported": {
-    "en": "Choose an SRT, ASS or VTT subtitle file.",
-    "zh": "请选择 SRT、ASS 或 VTT 字幕"
-  },
-  "subtitle_image_not_text": {
-    "en": "Image subtitles cannot be converted to text. Use subtitle burn-in instead.",
-    "zh": "图像字幕无法转换为文本，可选择烧录"
-  },
-  "subtitle_invalid": {
-    "en": "This subtitle file has no valid cues or cannot be parsed.",
-    "zh": "字幕没有有效片段或无法解析"
-  },
-  "subtitle_still_attached": {
-    "en": "Remove this subtitle track from its videos before deleting it.",
-    "zh": "字幕仍挂在视频上，请先移除轨道"
-  },
-  "subtitle_too_large": {
-    "en": "Subtitle files cannot exceed 5 MiB.",
-    "zh": "字幕不能超过 5 MiB"
-  },
-  "subtitle_track_not_found": {
-    "en": "This subtitle track no longer exists.",
-    "zh": "字幕轨道不存在"
-  },
-  "subtitle_tracks_unreadable": {
-    "en": "Cannot read the video subtitle tracks.",
-    "zh": "无法读取视频字幕轨道"
   },
   "upload_folder_deleted": {
     "en": "The destination folder was deleted. Cancel and choose another location.",

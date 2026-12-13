@@ -39,7 +39,6 @@ from .api import (
     search,
     smart_folders,
     sprites,
-    subtitles,
     system,
     tags,
     two_factor,
@@ -49,7 +48,6 @@ from .api import auth as auth_api
 from .auth import LoginLimiter, hash_password
 from .backup import backup_before_migration, library_lock
 from .config import Settings
-from .content_search import backfill as backfill_subtitles
 from .db import make_engine, make_sessionmaker
 from .errors import install_error_handlers
 from .importer import Importer
@@ -196,8 +194,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.engine = engine
             app.state.sessionmaker = make_sessionmaker(engine)
             with app.state.sessionmaker() as db:
-                await backfill_subtitles(db, settings)
-            with app.state.sessionmaker() as db:
                 saved_workers = db.get(RuntimeSetting, "workers")
                 if saved_workers:
                     settings.workers = Settings(**saved_workers.value).workers
@@ -288,7 +284,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         images.router,
         luts.router,
         media_probe.router,
-        subtitles.router,
         collections.router,
         dashboard.router,
         duplicates.router,

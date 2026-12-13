@@ -19,7 +19,6 @@ FEATURES: dict[str, tuple[str, ...]] = {
     "stabilize": ("vidstabdetect", "vidstabtransform"),
     "lut": ("lut3d", "lut1d"),
     "denoise": ("hqdn3d",),
-    "subtitle_burn": ("subtitles",),
     "text_watermark": ("drawtext",),
     "transitions": ("xfade", "acrossfade"),
     "crop_detect": ("cropdetect",),
@@ -129,9 +128,6 @@ def required_features(edit: ops.EditParams) -> list[str]:
                 *(["loudness"] if edit.normalize else []),
                 *(["audio_denoise"] if edit.denoise else []),
             ]
-        case ops.SubtitleParams():
-            # Embedded bitmap subtitles are overlaid instead; that depends on the source.
-            return ["subtitle_burn"] if edit.subtitle_asset_id else []
         case ops.WatermarkParams():
             return ["text_watermark"] if edit.mode == "text" else []
         case ops.MergeParams():
