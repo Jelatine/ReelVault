@@ -138,16 +138,21 @@ function Test-NativeExtension([string]$Interpreter, [string]$Code) {
 }
 if ((Test-NativeExtension $Python $check) -ne 0) {
     Write-Host "正在编译并重装 Rust 扩展（含本地播放），首次或升级时需要几分钟..."
-    # Stale 0.1.0 wheels only had parse_timing; 0.2.0 includes serve_media.
-    & $Uv cache clean reelvault-native 2>$null | Out-Null
-    Set-Location $Native
-    if (Get-Command uvx -ErrorAction SilentlyContinue) {
-        & uvx --offline maturin==1.16.0 build --locked --release -i $Python
-    } else {
-        & $Uv tool run --from maturin==1.16.0 maturin build --locked --release -i $Python
-    }
-    if ($LASTEXITCODE -ne 0) {
-        Fail @"
+    # uv/maturin/cargo print progress on stderr; with Stop that becomes NativeCommandError.
+    $prevAction = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        # Stale 0.1.0 wheels only had parse_timing; 0.2.0 includes serve_media.
+        & $Uv cache clean reelvault-native | Out-Null
+        Set-Location $Native
+        if (Get-Command uvx -ErrorAction SilentlyContinue) {
+            & uvx --offline maturin==1.16.0 build --locked --release -i $Python
+        } else {
+            & $Uv tool run --from maturin==1.16.0 maturin build --locked --release -i $Python
+        }
+        $buildCode = $LASTEXITCODE
+        if ($buildCode -ne 0) {
+            Fail @"
 Rust 扩展编译失败，服务未启动。请在 PowerShell 中检查：
 1. 安装 Rust：winget install --id Rustlang.Rustup -e
 2. 安装 Visual Studio Build Tools：winget install --id Microsoft.VisualStudio.2022.BuildTools -e --interactive
@@ -155,18 +160,20 @@ Rust 扩展编译失败，服务未启动。请在 PowerShell 中检查：
 3. 重新打开终端，执行 cargo --version 与 rustc --version，再重试 start.cmd。
    若仍失败，请查看上方 maturin/cargo 的具体错误。
 "@
-    }
-    Set-Location $Backend
-    $wheels = Join-Path $Native "target\wheels"
-    & $Uv pip install --python $Python --reinstall --no-index --find-links $wheels "reelvault-native==0.2.0"
-    if ($LASTEXITCODE -ne 0) {
-        Fail "Rust 扩展安装失败（reelvault-native==0.2.0）。请查看上方 uv pip 输出。"
+        }
+        Set-Location $Backend
+        $wheels = Join-Path $Native "target\wheels"
+        & $Uv pip install --python $Python --reinstall --no-index --find-links $wheels "reelvault-native==0.2.0"
+        if ($LASTEXITCODE -ne 0) {
+            Fail "Rust 扩展安装失败（reelvault-native==0.2.0）。请查看上方 uv pip 输出。"
+        }
+    } finally {
+        $ErrorActionPreference = $prevAction
     }
     if ((Test-NativeExtension $Python $check) -ne 0) {
-        # Show the real traceback only after a failed rebuild.
-        $prev = $ErrorActionPreference
+        $prevAction = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
-        try { & $Python -c $check } finally { $ErrorActionPreference = $prev }
+        try { & $Python -c $check } finally { $ErrorActionPreference = $prevAction }
         Fail "Rust 扩展已安装但仍缺少 serve_media。请把上面的 Python 报错完整复制以便排查。"
     }
 }
