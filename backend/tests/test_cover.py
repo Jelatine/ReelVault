@@ -23,21 +23,7 @@ def luma(path: Path) -> float:
     return float(next(line for line in out.splitlines() if "YAVG=" in line).split("=")[-1])
 
 
-def test_parse_and_pick_skip_black_and_flat_frames() -> None:
-    text = "".join(
-        f"frame:{i}    pts:{i}       pts_time:{i / 4}\n"
-        f"lavfi.signalstats.YLOW={low}\nlavfi.signalstats.YAVG={avg}\nlavfi.signalstats.YHIGH={high}\n"
-        for i, (low, avg, high) in enumerate(
-            [(16, 16, 16), (120, 128, 130), (30, 90, 200), (20, 60, 230)]
-        )
-    )
-    samples = derive.parse_cover_stats(text, 10)
-    assert samples[0] == (10, 16, 0) and len(samples) == 4
-    assert derive.pick_cover(samples) == 10.75  # most detail; flat grey and black skipped
-    assert derive.pick_cover(samples[:2]) is None
-
-
-def test_automatic_cover_skips_a_black_intro(
+def test_automatic_cover_uses_default_time_even_on_black_intro(
     client: TestClient, settings: Settings, tmp_path: Path
 ) -> None:
     source = tmp_path / "intro.mp4"
@@ -54,9 +40,8 @@ def test_automatic_cover_skips_a_black_intro(
         check=True,
     )
     video = upload_ready(client, source)
-    # The default (10%, 0.8 s) is black; the cover comes from the first picture.
-    assert 3 <= video["media"]["auto_cover_time"] < 3.8
-    assert luma(settings.derived_dir / video["id"] / derive.POSTER) > 60
+    assert video["media"]["auto_cover_time"] == 0.8
+    assert luma(settings.derived_dir / video["id"] / derive.POSTER) < 40
 
 
 def test_cover_times_follow_the_edit_timeline() -> None:
@@ -97,8 +82,11 @@ def test_edits_keep_an_uploaded_cover_image(
     assert edited["media"]["custom_cover"] is True
 
 
-def test_edits_keep_a_chosen_cover_frame(client: TestClient, samples: dict[str, Path]) -> None:
+def test_edits_keep_a_chosen_cover_frame(
+    client: TestClient, samples: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     video = upload_ready(client, samples["a"])
+    monkeypatch.setattr("reelvault.api.videos.probe", lambda *_: pytest.fail("unexpected reprobe"))
     r = client.post(f"/api/videos/{video['id']}/cover", json={"time": 3})
     assert r.status_code == 200
     assert r.json()["stream_url"] == video["stream_url"]

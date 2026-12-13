@@ -156,6 +156,7 @@ class MediaInfo:
             "color_space": self.color_space,
             "color_range": self.color_range,
             "dolby_vision_profile": self.dolby_vision_profile,
+            "dolby_vision_compatibility": self.dolby_vision_compatibility,
             "sample_rate": self.sample_rate,
             "channels": self.channels,
             "channel_layout": self.channel_layout,

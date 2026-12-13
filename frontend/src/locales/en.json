@@ -1538,7 +1538,7 @@
   "封装为 HEVC MP4": "Remuxing to HEVC MP4",
   "源视频不是可直接播放的 HEVC，请生成 H.264 播放缓存": "The source is not directly playable HEVC; generate the H.264 playback cache",
   "当前为上传的自定义封面": "The current cover is an uploaded image",
-  "当前为自动选取的封面（{{v0}}，已避开黑场和纯色画面）": "The current cover was chosen automatically ({{v0}}, avoiding black and flat frames)",
+  "当前为自动选取的封面（{{v0}}）": "The current cover was chosen automatically ({{v0}})",
   "HDR 色调映射：{{v0}}": "HDR tone mapping: {{v0}}",
   "zscale（CPU）": "zscale (CPU)",
   "杜比视界 Profile {{v0}}": "Dolby Vision Profile {{v0}}",

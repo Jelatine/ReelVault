@@ -132,7 +132,7 @@ async def ingest(ctx: JobContext, job: Job) -> None:
         ctx.stage(1, steps, "生成封面")
         if not custom_cover:
             if cover_time is None:
-                t = await derive.choose_cover_time(s.ffmpeg, src, info, ctx.handle)
+                t = derive.default_cover_time(info)
                 with ctx.db() as db:
                     current = db.get(Video, video_id)
                     if current is not None:

@@ -38,7 +38,7 @@ from ..library import (
 from ..locations import library_root
 from ..media import derive
 from ..media.ffmpeg import FFmpegError, ffmpeg_args, run_command
-from ..media.probe import probe
+from ..media.probe import MediaInfo, probe
 from ..media.timing import frame_window, timing_index, timing_window
 from ..metadata import MetadataPatch, update_metadata
 from ..models import Folder, Job, Tag, Upload, Video, new_id, utcnow
@@ -981,7 +981,27 @@ async def set_cover_from_time(
     src = await run_in_threadpool(local_original, settings, video.file_path)
     try:
         async with _cover_output(settings, video) as out:
-            info = await probe(settings.ffprobe, str(src))
+            # Reuse ingest data for single-frame extraction, including HDR and interlacing.
+            meta = video.meta or {}
+            if {
+                "video_index",
+                "field_order",
+                "color_transfer",
+                "dolby_vision_profile",
+            } <= meta.keys() and (
+                not meta["dolby_vision_profile"] or "dolby_vision_compatibility" in meta
+            ):
+                info = MediaInfo(
+                    duration=video.duration,
+                    width=video.width,
+                    video_index=meta["video_index"],
+                    field_order=meta["field_order"],
+                    color_transfer=meta["color_transfer"],
+                    dolby_vision_profile=meta["dolby_vision_profile"],
+                    dolby_vision_compatibility=meta.get("dolby_vision_compatibility", 0),
+                )
+            else:
+                info = await probe(settings.ffprobe, str(src))
             await derive.extract_frame(settings.ffmpeg, src, info, out, body.time)
     except FFmpegError as e:
         raise APIError(
