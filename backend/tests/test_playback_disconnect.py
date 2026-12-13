@@ -4,7 +4,11 @@ from pathlib import Path
 import pytest
 from starlette.types import Message
 
-from reelvault.original_response import PlaybackFileResponse
+from reelvault.original_response import (
+    MAX_PLAYBACK_TRANSFERS,
+    PlaybackFileResponse,
+    _playback_transfers,
+)
 
 
 @pytest.mark.parametrize("headers", [[], [(b"range", b"bytes=1024-")]])
@@ -55,6 +59,85 @@ def test_disconnect_interrupts_blocked_range_send(tmp_path: Path) -> None:
         scope = {"type": "http", "method": "GET", "headers": [(b"range", b"bytes=1-")]}
         await asyncio.wait_for(PlaybackFileResponse(path)(scope, receive, send), timeout=2)
         assert blocked.is_set()
+
+    asyncio.run(run())
+
+
+def test_third_playback_seek_evicts_the_oldest(tmp_path: Path) -> None:
+    path = tmp_path / "movie.mp4"
+    path.write_bytes(bytes(8 * PlaybackFileResponse.chunk_size))
+    key = str(path)
+
+    async def run() -> None:
+        body = [asyncio.Event() for _ in range(3)]
+        done = [asyncio.Event() for _ in range(3)]
+
+        async def transfer(index: int, start: int) -> None:
+            async def receive() -> Message:
+                await done[index].wait()
+                return {"type": "http.disconnect"}
+
+            async def send(message: Message) -> None:
+                if message["type"] == "http.response.body":
+                    body[index].set()
+                    await done[index].wait()
+
+            scope = {
+                "type": "http",
+                "method": "GET",
+                "headers": [(b"range", f"bytes={start}-".encode())],
+            }
+            await PlaybackFileResponse(path)(scope, receive, send)
+            done[index].set()
+
+        tasks = [
+            asyncio.create_task(transfer(0, 0)),
+            asyncio.create_task(transfer(1, PlaybackFileResponse.chunk_size)),
+        ]
+        await asyncio.wait_for(asyncio.gather(body[0].wait(), body[1].wait()), timeout=2)
+        assert len(_playback_transfers[key]) == MAX_PLAYBACK_TRANSFERS
+
+        third = asyncio.create_task(transfer(2, 2 * PlaybackFileResponse.chunk_size))
+        await asyncio.wait_for(body[2].wait(), timeout=2)
+        await asyncio.wait_for(tasks[0], timeout=2)
+        assert not tasks[1].done()
+        assert len(_playback_transfers[key]) == MAX_PLAYBACK_TRANSFERS
+
+        done[1].set()
+        done[2].set()
+        await asyncio.wait_for(asyncio.gather(tasks[1], third), timeout=2)
+        assert key not in _playback_transfers
+
+    asyncio.run(run())
+
+
+def test_downloads_are_not_capped_by_playback_eviction(tmp_path: Path) -> None:
+    path = tmp_path / "movie.mp4"
+    path.write_bytes(bytes(4 * PlaybackFileResponse.chunk_size))
+
+    async def run() -> None:
+        body = [asyncio.Event() for _ in range(3)]
+        release = asyncio.Event()
+
+        async def transfer(index: int) -> None:
+            async def receive() -> Message:
+                await release.wait()
+                return {"type": "http.disconnect"}
+
+            async def send(message: Message) -> None:
+                if message["type"] == "http.response.body":
+                    body[index].set()
+                    await release.wait()
+
+            await PlaybackFileResponse(path, filename=path.name)(
+                {"type": "http", "method": "GET", "headers": []}, receive, send
+            )
+
+        tasks = [asyncio.create_task(transfer(i)) for i in range(3)]
+        await asyncio.wait_for(asyncio.gather(*(event.wait() for event in body)), timeout=2)
+        assert str(path) not in _playback_transfers
+        release.set()
+        await asyncio.wait_for(asyncio.gather(*tasks), timeout=2)
 
     asyncio.run(run())
 
