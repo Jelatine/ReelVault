@@ -117,6 +117,27 @@ if (-not (Test-Path $Python)) {
     }
 }
 
+# Match native/pyproject.toml's uv cache keys. Include paths to detect renames.
+$hashCode = @'
+import hashlib
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+digest = hashlib.sha256()
+files = [root / name for name in ('Cargo.toml', 'Cargo.lock', 'pyproject.toml')]
+for path in files + sorted((root / 'src').rglob('*.rs')):
+    digest.update(path.relative_to(root).as_posix().encode('utf-8') + b'\0')
+    digest.update(hashlib.sha256(path.read_bytes()).digest())
+print(digest.hexdigest())
+'@
+$sourceHash = & $Python -c $hashCode $Native
+if ($LASTEXITCODE -ne 0 -or $sourceHash -notmatch '^[0-9a-f]{64}$') {
+    Fail "无法计算 Rust 源码哈希，服务未启动。"
+}
+$stamp = Join-Path $Backend ".venv\reelvault-native.sha256"
+$installedHash = if (Test-Path -LiteralPath $stamp) { Get-Content -LiteralPath $stamp -Raw }
+
 $check = @"
 import json, reelvault_native as n
 assert hasattr(n, 'serve_media'), f'serve_media missing in {getattr(n, "__file__", n)}: {dir(n)}'
@@ -142,7 +163,9 @@ function Test-NativeExtension([string]$Interpreter, [string]$Code) {
         Remove-Item -Force -ErrorAction SilentlyContinue $script, $out, $err
     }
 }
-if ((Test-NativeExtension $Python $check) -ne 0) {
+if ($installedHash -ne $sourceHash -or (Test-NativeExtension $Python $check) -ne 0) {
+    # A failed reinstall may leave a different wheel in the venv.
+    if (Test-Path -LiteralPath $stamp) { Remove-Item -LiteralPath $stamp }
     Write-Host "正在编译并重装 Rust 扩展（含本地播放），首次或升级时需要几分钟..."
     # uv/maturin/cargo print progress on stderr; with Stop that becomes NativeCommandError.
     $prevAction = $ErrorActionPreference
@@ -182,6 +205,7 @@ Rust 扩展编译失败，服务未启动。请在 PowerShell 中检查：
         try { & $Python -c $check } finally { $ErrorActionPreference = $prevAction }
         Fail "Rust 扩展已安装但仍缺少 serve_media。请把上面的 Python 报错完整复制以便排查。"
     }
+    Set-Content -LiteralPath $stamp -Value $sourceHash -Encoding Ascii -NoNewline
 }
 Write-Host "Rust 扩展已就绪（含本地播放），HTTP 服务由 Python 提供。"
 # Use the project venv (with the reinstalled native wheel), not --with path cache.
