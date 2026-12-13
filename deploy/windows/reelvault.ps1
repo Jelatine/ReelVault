@@ -124,16 +124,22 @@ n.parse_timing(json.dumps(dict(frames=[])).encode())
 print('ok', n.__file__)
 "@
 # Windows PowerShell treats native stderr as errors when ErrorActionPreference=Stop.
-# Probe via Start-Process so a missing/old extension just yields a non-zero exit code.
+# Probe via a temp script + Start-Process: multiline `python -c` is mangled by ArgumentList.
 function Test-NativeExtension([string]$Interpreter, [string]$Code) {
-    $out = Join-Path $env:TEMP ("rv-native-check-{0}.out" -f [guid]::NewGuid().ToString("n"))
-    $err = Join-Path $env:TEMP ("rv-native-check-{0}.err" -f [guid]::NewGuid().ToString("n"))
+    $id = [guid]::NewGuid().ToString("n")
+    $script = Join-Path $env:TEMP ("rv-native-check-{0}.py" -f $id)
+    $out = Join-Path $env:TEMP ("rv-native-check-{0}.out" -f $id)
+    $err = Join-Path $env:TEMP ("rv-native-check-{0}.err" -f $id)
     try {
-        $p = Start-Process -FilePath $Interpreter -ArgumentList @("-c", $Code) -Wait -PassThru `
+        # PS 5.1 "UTF8" adds a BOM that can break `python -c`-style probes; write raw UTF-8.
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        [System.IO.File]::WriteAllText($script, $Code, $utf8)
+        $p = Start-Process -FilePath $Interpreter -ArgumentList @($script) -Wait -PassThru `
             -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
+        if ($null -eq $p.ExitCode) { return 1 }
         return $p.ExitCode
     } finally {
-        Remove-Item -Force -ErrorAction SilentlyContinue $out, $err
+        Remove-Item -Force -ErrorAction SilentlyContinue $script, $out, $err
     }
 }
 if ((Test-NativeExtension $Python $check) -ne 0) {
