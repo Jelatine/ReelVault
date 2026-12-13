@@ -123,8 +123,20 @@ assert hasattr(n, 'serve_media'), f'serve_media missing in {getattr(n, "__file__
 n.parse_timing(json.dumps(dict(frames=[])).encode())
 print('ok', n.__file__)
 "@
-& $Python -c $check 2>$null
-if ($LASTEXITCODE -ne 0) {
+# Windows PowerShell treats native stderr as errors when ErrorActionPreference=Stop.
+# Probe via Start-Process so a missing/old extension just yields a non-zero exit code.
+function Test-NativeExtension([string]$Interpreter, [string]$Code) {
+    $out = Join-Path $env:TEMP ("rv-native-check-{0}.out" -f [guid]::NewGuid().ToString("n"))
+    $err = Join-Path $env:TEMP ("rv-native-check-{0}.err" -f [guid]::NewGuid().ToString("n"))
+    try {
+        $p = Start-Process -FilePath $Interpreter -ArgumentList @("-c", $Code) -Wait -PassThru `
+            -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
+        return $p.ExitCode
+    } finally {
+        Remove-Item -Force -ErrorAction SilentlyContinue $out, $err
+    }
+}
+if ((Test-NativeExtension $Python $check) -ne 0) {
     Write-Host "正在编译并重装 Rust 扩展（含本地播放），首次或升级时需要几分钟..."
     # Stale 0.1.0 wheels only had parse_timing; 0.2.0 includes serve_media.
     & $Uv cache clean reelvault-native 2>$null | Out-Null
@@ -150,8 +162,11 @@ Rust 扩展编译失败，服务未启动。请在 PowerShell 中检查：
     if ($LASTEXITCODE -ne 0) {
         Fail "Rust 扩展安装失败（reelvault-native==0.2.0）。请查看上方 uv pip 输出。"
     }
-    & $Python -c $check
-    if ($LASTEXITCODE -ne 0) {
+    if ((Test-NativeExtension $Python $check) -ne 0) {
+        # Show the real traceback only after a failed rebuild.
+        $prev = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try { & $Python -c $check } finally { $ErrorActionPreference = $prev }
         Fail "Rust 扩展已安装但仍缺少 serve_media。请把上面的 Python 报错完整复制以便排查。"
     }
 }
