@@ -46,7 +46,7 @@ class MediaServer:
                     if line.startswith(b"cancel "):
                         cancel.labels("rust").observe(float(line.split()[1]))
                 else:
-                    log.warning("Local media worker: %s", line.decode(errors="replace").strip())
+                    log.warning("本地媒体进程：%s", line.decode(errors="replace").strip())
         finally:
             gauge.dec(current)
 
@@ -64,7 +64,7 @@ class MediaServer:
         self.reader = asyncio.create_task(self._metrics(self.process.stderr))
         assert self.process.stdout
         self.port = int(await self.process.stdout.readline())
-        log.info("Local media server ready on %s:%d", self.bind.rsplit(":", 1)[0], self.port)
+        log.info("本地媒体服务已就绪：%s:%d", self.bind.rsplit(":", 1)[0], self.port)
 
     async def stop(self) -> None:
         proc, self.process = self.process, None
@@ -85,15 +85,17 @@ class MediaServer:
             except TimeoutError:
                 if reader:
                     reader.cancel()
-                log.warning("Local media process did not exit promptly")
+                log.warning("本地媒体进程未能及时退出")
 
     async def issue(self, path: Path, mime: str, origin: str) -> str | None:
         try:
             import reelvault_native
 
             if not hasattr(reelvault_native, "serve_media"):
+                log.info("使用标准流媒体回退：reelvault_native.serve_media 不可用")
                 return None
-        except (ImportError, OSError):
+        except (ImportError, OSError) as exc:
+            log.info("使用标准流媒体回退：无法导入 reelvault_native（%s）", exc)
             return None
         # Bound queueing as well as startup. Never reuse a pipe after a lost ack.
         try:
@@ -114,6 +116,7 @@ class MediaServer:
                         await proc.stdin.drain()
                         reply = await proc.stdout.readline()
                         if reply == b"false\n":
+                            log.info("使用标准流媒体回退：本地媒体进程拒绝打开 %s", path)
                             return None
                         if reply != b"true\n":
                             raise OSError("media process unavailable")
@@ -125,6 +128,10 @@ class MediaServer:
                     except (asyncio.CancelledError, OSError, ValueError):
                         await self.stop()
                         raise
+        except TimeoutError:
+            log.warning("使用标准流媒体回退：本地媒体授权超时")
+            await self.stop()
+            return None
         except (OSError, ValueError, NotImplementedError) as exc:
-            log.warning("Using standard video stream: %s", exc)
+            log.warning("使用标准流媒体回退：%s", exc)
             return None

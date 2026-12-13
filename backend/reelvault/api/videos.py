@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import mimetypes
 import shutil
 from datetime import UTC, datetime
@@ -49,6 +50,7 @@ from .deps import FiniteNumber, get_jobs, get_settings
 from .scenes import signature as file_signature
 
 router = APIRouter(prefix="/api", tags=["videos"], dependencies=[Depends(require_auth)])
+log = logging.getLogger(__name__)
 
 
 def get_video(db: Session, video_id: str, *, allow_deleted: bool = False) -> Video:
@@ -835,24 +837,36 @@ def _local_source(
     settings: Settings = Depends(get_settings),
 ) -> tuple[Path, str, str] | None:
     origin = request.headers.get("origin")
-    if not settings.local_media or not origin or not request.client:
-        return None
-    if origin == f"https://{request.url.netloc}":
+    reason: str | None = None
+    if not settings.local_media:
+        reason = "已关闭 REELVAULT_LOCAL_MEDIA"
+    elif not origin:
+        reason = "请求缺少 Origin 头"
+    elif not request.client:
+        reason = "无法获取客户端地址"
+    elif origin == f"https://{request.url.netloc}":
         if not settings.media_proxy or not settings.media_port:
-            return None
+            reason = "HTTPS 本地播放需设置 REELVAULT_MEDIA_PROXY 与 REELVAULT_MEDIA_PORT"
     elif origin == f"http://{request.url.netloc}":
         if "forwarded" in request.headers or "x-forwarded-for" in request.headers:
-            return None
-        if not settings.media_lan and (
+            reason = "反向代理后的 HTTP 不启用本地播放"
+        elif not settings.media_lan and (
             request.client.host not in {"127.0.0.1", "::1"}
             or request.url.hostname not in {"localhost", "127.0.0.1", "::1"}
         ):
-            return None
+            reason = (
+                f"页面主机 {request.url.hostname!r} 不是本机回环地址；"
+                "局域网播放请设置 REELVAULT_MEDIA_LAN=true 与 REELVAULT_MEDIA_PORT"
+            )
     else:
+        reason = f"Origin {origin!r} 与页面地址 {request.url.netloc!r} 不一致"
+    if reason:
+        log.info("视频 %s 使用标准流媒体回退：%s", video_id, reason)
         return None
     video = get_video(db, video_id, allow_deleted=True)
     path = stream_path(settings, video, hevc=codec == "hevc")
     if not path.is_file():
+        log.info("视频 %s 使用标准流媒体回退：媒体文件不存在", video_id)
         return None
     mime = mimetypes.guess_type(path.name)[0] or "video/mp4"
     db.close()

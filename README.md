@@ -472,7 +472,7 @@ PR 和推送到 main 或 refactor 分支时，按变更路径运行只读检查�
 
 播放器会立即响应首次点击和已缓冲区跳转。对连续点击的未缓冲位置，播放器在最后一次点击后等待 110 毫秒再提交目标。拖动期间只更新预览，松开时立即跳转。
 
-视频详情页的原始播放优先使用 Rust。Python 验证登录和文件权限，Rust 直接处理浏览器的 Range 请求。首次申请播放时，日志会显示 `Local media server ready` 和监听地址。未安装扩展、授权失败或播放地址无法加载时，播放器会回退到 FastAPI 的 `/stream`。HLS、下载和其他 API 保持原有路径。设置 `REELVAULT_LOCAL_MEDIA=false` 并重启可关闭 Rust 播放。
+视频详情页的原始播放优先使用 Rust。Python 验证登录和文件权限，Rust 直接处理浏览器的 Range 请求。首次申请播放时，日志会显示 `本地媒体服务已就绪` 和监听地址。未安装扩展、授权失败或播放地址无法加载时，播放器会回退到 FastAPI 的 `/stream`，日志中会有 `使用标准流媒体回退` 及具体原因。HLS、下载和其他 API 保持原有路径。设置 `REELVAULT_LOCAL_MEDIA=false` 并重启可关闭 Rust 播放。
 
 - 本机 HTTP 使用 `make native` 安装或更新扩展并重启后端。默认只监听回环地址的随机端口。
 - 可信局域网 HTTP 直连需要设置 `REELVAULT_MEDIA_LAN=true` 和 `REELVAULT_MEDIA_PORT=34124`。Rust 将监听所有 IPv4 接口，请仅向可信网络开放该端口。浏览器必须能通过网页所在主机的同一端口号 34124 访问 Rust。

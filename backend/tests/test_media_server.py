@@ -70,7 +70,9 @@ def test_new_seek_interrupts_oldest_blocked_response(tmp_path):
     asyncio.run(run())
 
 
-def test_local_stream_authorization_and_fallback(settings, samples):
+def test_local_stream_authorization_and_fallback(settings, samples, caplog):
+    import logging
+
     from fastapi.testclient import TestClient
 
     from reelvault.main import create_app
@@ -84,13 +86,24 @@ def test_local_stream_authorization_and_fallback(settings, samples):
         login(client)
         video = upload_ready(client, samples["a"])
         endpoint = f"/api/videos/{video['id']}/local-stream"
-        for headers in [{}, {"Origin": ORIGIN, "Forwarded": "x"}, {"Origin": "http://other"}]:
-            assert client.post(endpoint, headers=headers).json() == {"url": None}
+        with caplog.at_level(logging.INFO, logger="reelvault.api.videos"):
+            for headers in [{}, {"Origin": ORIGIN, "Forwarded": "x"}, {"Origin": "http://other"}]:
+                assert client.post(endpoint, headers=headers).json() == {"url": None}
+        text = "\n".join(record.getMessage() for record in caplog.records)
+        assert "使用标准流媒体回退" in text
+        assert "缺少 Origin" in text
+        assert "反向代理" in text
+        assert "与页面地址" in text
         headers = {"Origin": ORIGIN}
         url = client.post(endpoint, headers=headers).json()["url"]
         assert httpx.get(url, headers=headers, trust_env=False).content == samples["a"].read_bytes()
-        settings.local_media = False
-        assert client.post(endpoint, headers=headers).json() == {"url": None}
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger="reelvault.api.videos"):
+            settings.local_media = False
+            assert client.post(endpoint, headers=headers).json() == {"url": None}
+        assert any(
+            "已关闭 REELVAULT_LOCAL_MEDIA" in record.getMessage() for record in caplog.records
+        )
         assert client.get(video["stream_url"]).status_code == 200
 
 
