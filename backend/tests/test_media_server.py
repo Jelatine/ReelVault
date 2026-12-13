@@ -167,3 +167,22 @@ def test_network_playback(settings, samples, scheme):
             assert part.status_code == 206
             assert part.content == samples["a"].read_bytes()[3:16]
     assert registry.get_sample_value(metric) == before + 1
+
+
+def test_queued_grant_timeout_keeps_playback_alive(tmp_path):
+    path = tmp_path / "movie.mp4"
+    path.write_bytes(b"movie")
+
+    async def run():
+        server = MediaServer()
+        try:
+            url = await server.issue(path, "video/mp4", ORIGIN)
+            assert url
+            async with server.lock:
+                assert await server.issue(path, "video/mp4", ORIGIN) is None
+            async with httpx.AsyncClient(trust_env=False) as client:
+                assert (await client.get(url, headers={"Origin": ORIGIN})).content == b"movie"
+        finally:
+            await server.stop()
+
+    asyncio.run(run())

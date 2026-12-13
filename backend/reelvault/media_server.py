@@ -133,7 +133,7 @@ class MediaServer:
                         raise
         except TimeoutError:
             log.warning("使用标准流媒体回退：本地媒体授权超时")
-            await self.stop()
+            # Only the lock owner can lose an ack and stop the worker above.
             return None
         except (OSError, ValueError, NotImplementedError) as exc:
             log.warning("使用标准流媒体回退：%s", exc)

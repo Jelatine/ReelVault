@@ -157,6 +157,8 @@ def media_details(meta: dict[str, Any]) -> dict[str, Any]:
 def video_to_dict(v: Video) -> dict[str, Any]:
     base = f"/api/videos/{v.id}"
     ver = v.asset_version
+    poster_version = (v.meta or {}).get("poster_version")
+    poster_suffix = f"&p={poster_version}" if poster_version else ""
     sprite_version = (v.meta or {}).get("sprite_version")
     sprite_suffix = f"&s={sprite_version}" if sprite_version else ""
     return {
@@ -194,7 +196,7 @@ def video_to_dict(v: Video) -> dict[str, Any]:
         "deleted_at": v.deleted_at.isoformat() if v.deleted_at else None,
         "stream_url": f"{base}/stream?v={ver}",
         "download_url": f"{base}/download",
-        "poster_url": f"{base}/poster.jpg?v={ver}" if v.has_poster else None,
+        "poster_url": f"{base}/poster.jpg?v={ver}{poster_suffix}" if v.has_poster else None,
         "preview_url": f"{base}/preview.mp4?v={ver}" if v.has_preview else None,
         "thumbnails_url": f"{base}/thumbnails.vtt?v={ver}{sprite_suffix}" if v.has_sprite else None,
         "waveform_url": (

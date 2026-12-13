@@ -4,6 +4,8 @@ import asyncio
 import logging
 import mimetypes
 import shutil
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -943,6 +945,27 @@ async def frame(
     )
 
 
+@asynccontextmanager
+async def _cover_output(settings: Settings, video: Video) -> AsyncIterator[Path]:
+    # Single-frame FFmpeg commands have no progress watchdog. Keep the old
+    # poster readable until a complete replacement is ready.
+    directory = await run_in_threadpool(derived_dir, settings, video.id)
+    version = new_id()
+    tmp = directory / f".poster-{version}.jpg"
+    try:
+        async with asyncio.timeout(60):
+            yield tmp
+        if not tmp.is_file() or not tmp.stat().st_size:
+            raise FFmpegError("未生成封面")
+        tmp.replace(directory / derive.POSTER)
+    except TimeoutError as exc:
+        raise APIError(504, "生成封面超时", code="cover_timeout") from exc
+    finally:
+        tmp.unlink(missing_ok=True)
+    video.has_poster = True
+    video.meta = {**(video.meta or {}), "poster_version": version}
+
+
 class CoverTimeBody(BaseModel):
     time: float = Field(ge=0)
 
@@ -955,11 +978,11 @@ async def set_cover_from_time(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     video = get_video(db, video_id)
-    src = local_original(settings, video.file_path)
+    src = await run_in_threadpool(local_original, settings, video.file_path)
     try:
-        info = await probe(settings.ffprobe, str(src))
-        out = derived_dir(settings, video.id) / derive.POSTER
-        await derive.extract_frame(settings.ffmpeg, src, info, out, body.time)
+        async with _cover_output(settings, video) as out:
+            info = await probe(settings.ffprobe, str(src))
+            await derive.extract_frame(settings.ffmpeg, src, info, out, body.time)
     except FFmpegError as e:
         raise APIError(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -968,8 +991,6 @@ async def set_cover_from_time(
         ) from e
     video.cover_time = body.time
     video.meta = {**(video.meta or {}), "custom_cover": False}
-    video.has_poster = True
-    video.asset_version += 1
     db.commit()
     return video_to_dict(video)
 
@@ -987,10 +1008,18 @@ async def upload_cover(
         async with aiofiles.open(tmp, "wb") as f:
             while chunk := await file.read(1024 * 1024):
                 await f.write(chunk)
-        out = derived_dir(settings, video.id) / derive.POSTER
-        args = ["-i", str(tmp), "-frames:v", "1", "-vf",
-                f"scale='min({derive.POSTER_WIDTH},iw)':-2", *derive.JPEG, str(out)]  # fmt: skip
-        await run_command(ffmpeg_args(settings.ffmpeg, args, progress=False))
+        async with _cover_output(settings, video) as out:
+            args = [
+                "-i",
+                str(tmp),
+                "-frames:v",
+                "1",
+                "-vf",
+                f"scale='min({derive.POSTER_WIDTH},iw)':-2",
+                *derive.JPEG,
+                str(out),
+            ]
+            await run_command(ffmpeg_args(settings.ffmpeg, args, progress=False))
     except FFmpegError as e:
         raise APIError(
             status.HTTP_400_BAD_REQUEST, "无法识别的图片文件", code="cover_image_invalid"
@@ -999,8 +1028,6 @@ async def upload_cover(
         tmp.unlink(missing_ok=True)
     video.cover_time = None
     video.meta = {**(video.meta or {}), "custom_cover": True}
-    video.has_poster = True
-    video.asset_version += 1
     db.commit()
     return video_to_dict(video)
 

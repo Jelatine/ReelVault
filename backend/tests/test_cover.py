@@ -89,6 +89,8 @@ def test_edits_keep_an_uploaded_cover_image(
     )
     r = client.post(f"/api/videos/{video['id']}/cover/upload", files={"file": image.open("rb")})
     assert r.status_code == 200, r.text
+    assert r.json()["stream_url"] == video["stream_url"]
+    assert r.json()["poster_url"] != video["poster_url"]
     edited = edit_result(client, video["id"], {"op": "trim", "segments": [{"start": 1, "end": 3}]})
     poster = (settings.derived_dir / edited["id"] / derive.POSTER).read_bytes()
     assert poster == (settings.derived_dir / video["id"] / derive.POSTER).read_bytes()
@@ -97,7 +99,10 @@ def test_edits_keep_an_uploaded_cover_image(
 
 def test_edits_keep_a_chosen_cover_frame(client: TestClient, samples: dict[str, Path]) -> None:
     video = upload_ready(client, samples["a"])
-    assert client.post(f"/api/videos/{video['id']}/cover", json={"time": 3}).status_code == 200
+    r = client.post(f"/api/videos/{video['id']}/cover", json={"time": 3})
+    assert r.status_code == 200
+    assert r.json()["stream_url"] == video["stream_url"]
+    assert r.json()["poster_url"] != video["poster_url"]
     trim = {"op": "trim", "segments": [{"start": 1, "end": 4}]}
     assert edit_result(client, video["id"], trim)["cover_time"] == pytest.approx(2)
     # The frame is gone after this cut, so the new video picks its own cover.
@@ -105,3 +110,20 @@ def test_edits_keep_a_chosen_cover_frame(client: TestClient, samples: dict[str, 
     assert edit_result(client, video["id"], cut)["cover_time"] is None
     replaced = edit_result(client, video["id"], trim, {"mode": "replace"})
     assert replaced["id"] == video["id"] and replaced["cover_time"] == pytest.approx(2)
+
+
+def test_cover_timeout_preserves_poster(
+    client: TestClient, samples: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video = upload_ready(client, samples["a"])
+    old = client.get(video["poster_url"]).content
+
+    async def stalled(ffmpeg, src, info, out, time):
+        out.write_bytes(b"partial")
+        raise TimeoutError
+
+    monkeypatch.setattr(derive, "extract_frame", stalled)
+    endpoint = f"/api/videos/{video['id']}"
+    assert client.post(f"{endpoint}/cover", json={"time": 1}).status_code == 504
+    assert client.get(endpoint).json()["poster_url"] == video["poster_url"]
+    assert client.get(video["poster_url"]).content == old
