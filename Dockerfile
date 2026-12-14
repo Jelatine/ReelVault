@@ -15,7 +15,7 @@ COPY native/ ./
 RUN PYO3_NO_PYTHON=1 cargo build --locked --release
 
 # ---- runtime ----
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
