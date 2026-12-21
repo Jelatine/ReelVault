@@ -412,6 +412,7 @@ async fn complete_upload(
         };
         Ok(Ok(video_json(conn, &video)?))
     })??;
+    state.jobs.notify_workers();
     Ok(Json(res))
 }
 

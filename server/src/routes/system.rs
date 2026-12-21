@@ -84,11 +84,26 @@ async fn system_info(State(state): State<AppState>, _auth: AuthUser) -> ApiResul
         Ok((lib_count, lib_size, trash_count, trash_size, running, queued, paused))
     })?;
 
+    let (features_val, tone_mapper_val) = {
+        let caps = state.jobs.capabilities.read().expect("caps lock");
+        let feat = if caps.filters.is_empty() && caps.encoders.is_empty() {
+            Value::Null
+        } else {
+            json!(caps.status_map())
+        };
+        let tm = if caps.tone_mapper.is_empty() {
+            Value::Null
+        } else {
+            json!(caps.tone_mapper)
+        };
+        (feat, tm)
+    };
+
     Ok(Json(json!({
         "version": VERSION,
         "ffmpeg_version": state.ffmpeg_version,
-        "ffmpeg_features": Value::Null,
-        "hdr_tone_mapper": Value::Null,
+        "ffmpeg_features": features_val,
+        "hdr_tone_mapper": tone_mapper_val,
         "workers": settings.workers,
         "running_jobs": stats.4,
         "queued_jobs": stats.5,

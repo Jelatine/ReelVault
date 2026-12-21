@@ -100,10 +100,20 @@ async fn main() {
         }
     };
 
+    let ffmpeg_bin = state.settings.read().expect("settings lock").ffmpeg.clone();
+    let caps = reelvault_server::media::ffmpeg::detect_capabilities(&ffmpeg_bin).await;
+    state.jobs.encoding.update_compiled(&caps.encoders);
+    *state.jobs.capabilities.write().expect("caps lock") = caps;
+    let verify_enc = state.jobs.encoding.clone();
+    let verify_task = tokio::spawn(async move {
+        verify_enc.verify_available(ffmpeg_bin).await;
+    });
+
+    let jobs_handle = state.jobs.spawn_dispatcher();
     let watcher = state.importer.spawn_watcher();
     let maint = spawn_maintenance(state.db.clone(), state.settings.clone());
 
-    let app = build_app(state);
+    let app = build_app(state.clone());
     let listener = match tokio::net::TcpListener::bind(&bind_addr).await {
         Ok(l) => l,
         Err(err) => {
@@ -128,6 +138,9 @@ async fn main() {
         std::process::exit(1);
     }
 
+    state.jobs.stop();
+    jobs_handle.abort();
+    verify_task.abort();
     watcher.abort();
     maint.abort();
 }

@@ -5,6 +5,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod importer;
+pub mod jobs;
 pub mod library;
 pub mod locations;
 pub mod maintenance;
@@ -28,6 +29,7 @@ use crate::{
     config::{Settings, StorageRoot},
     db::Db,
     importer::Importer,
+    jobs::JobManager,
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -38,6 +40,7 @@ pub struct AppState {
     pub db: Db,
     pub login_limiter: LoginLimiter,
     pub importer: Importer,
+    pub jobs: JobManager,
     pub static_dir: Option<PathBuf>,
     pub ffmpeg_version: String,
 }
@@ -154,12 +157,14 @@ impl AppState {
         let ffmpeg_version = detect_ffmpeg_version(&settings.ffmpeg);
         let shared_settings = Arc::new(RwLock::new(settings));
         let importer = Importer::new(db.clone(), shared_settings.clone());
+        let jobs = JobManager::new(db.clone(), shared_settings.clone());
 
         Ok(Self {
             settings: shared_settings,
             db,
             login_limiter,
             importer,
+            jobs,
             static_dir,
             ffmpeg_version,
         })

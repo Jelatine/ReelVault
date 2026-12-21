@@ -6,8 +6,10 @@ pub mod collections;
 pub mod dashboard;
 pub mod folders;
 pub mod history;
+pub mod jobs;
 pub mod local_play;
 pub mod locations;
+pub mod media_ops;
 pub mod playback;
 pub mod search;
 pub mod smart_folders;
@@ -44,6 +46,8 @@ pub fn api_router() -> Router<AppState> {
         .merge(locations::router())
         .merge(uploads::router())
         .merge(assets::router())
+        .merge(jobs::router())
+        .merge(media_ops::router())
         .merge(videos::router())
 }
 
