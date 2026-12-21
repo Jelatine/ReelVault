@@ -1,5 +1,17 @@
 pub mod auth;
+pub mod auto_groups;
+pub mod bookmarks;
+pub mod collections;
+pub mod dashboard;
+pub mod folders;
+pub mod history;
+pub mod local_play;
+pub mod playback;
+pub mod search;
+pub mod smart_folders;
 pub mod system;
+pub mod tags;
+pub mod videos;
 
 use axum::{
     Router,
@@ -15,6 +27,18 @@ pub fn api_router() -> Router<AppState> {
     Router::new()
         .merge(auth::router())
         .merge(system::router())
+        .merge(folders::router())
+        .merge(tags::router())
+        .merge(collections::router())
+        .merge(smart_folders::router())
+        .merge(auto_groups::router())
+        .merge(search::router())
+        .merge(playback::router())
+        .merge(dashboard::router())
+        .merge(bookmarks::router())
+        .merge(history::router())
+        .merge(local_play::router())
+        .merge(videos::router())
 }
 
 pub async fn spa_fallback(State(state): State<AppState>, uri: Uri) -> Response {

@@ -3,8 +3,11 @@ pub mod cleanup;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod library;
 pub mod media;
 pub mod routes;
+pub mod search_syntax;
+pub mod streaming;
 
 use axum::{Router, middleware};
 use rusqlite::OptionalExtension;
