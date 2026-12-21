@@ -13,8 +13,9 @@ use crate::{
     library::{get_video, parse_iso_utc, source_metadata},
     media::{
         derive::{
-            check_integrity, detect_crop, detect_scenes, detect_silence, make_hls, make_playable,
-            make_preview, make_sprite, make_waveform, sha256_file,
+            check_integrity, default_cover_time, detect_crop, detect_scenes, detect_silence,
+            make_hls, make_playable, make_poster, make_preview, make_sprite, make_waveform,
+            sha256_file,
         },
         ffmpeg::{FfmpegError, JobControl},
         probe::{MediaInfo, probe_file},
@@ -155,7 +156,63 @@ async fn handle_ingest(
     let derived = settings.derived_dir().join(vid);
     fs::create_dir_all(&derived).map_err(|e| FfmpegError::Io(e.to_string()))?;
 
-    mgr.update_progress(&job.id, 0.3, Some("正在生成悬停预览"));
+    let poster_path = derived.join("poster.jpg");
+    let custom_cover = video
+        .meta
+        .get("custom_cover")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let mut auto_cover_time: Option<f64> = None;
+    let mut poster_updated = false;
+    let has_poster = if custom_cover {
+        poster_path.is_file()
+    } else {
+        if ctrl.is_canceled() {
+            return Err(FfmpegError::Canceled);
+        }
+        mgr.update_progress(&job.id, 0.2, Some("正在生成封面"));
+        let target_time = video.cover_time.unwrap_or_else(|| default_cover_time(&info));
+        match make_poster(&settings.ffmpeg, &src, target_time, &poster_path, &info).await {
+            Ok(actual_time) => {
+                if video.cover_time.is_none() {
+                    auto_cover_time = Some(actual_time);
+                }
+                poster_updated = true;
+                true
+            }
+            Err(FfmpegError::Canceled) => return Err(FfmpegError::Canceled),
+            Err(e) => {
+                mgr.add_log(&job.id, "warning", &format!("封面生成跳过：{e}"));
+                poster_path.is_file()
+            }
+        }
+    };
+
+    if poster_updated {
+        let poster_ver = Utc::now().timestamp();
+        let _ = mgr.db.write(|conn| {
+            if let Some(raw) = conn
+                .query_row("SELECT meta FROM videos WHERE id = ?1", [vid], |r| {
+                    r.get::<_, String>(0)
+                })
+                .optional()?
+                && let Ok(mut val) = serde_json::from_str::<Value>(&raw)
+                && let Some(map) = val.as_object_mut()
+            {
+                map.insert("poster_version".into(), json!(poster_ver));
+                if let Some(t) = auto_cover_time {
+                    map.insert("auto_cover_time".into(), json!(t));
+                }
+                conn.execute(
+                    "UPDATE videos SET meta = ?1 WHERE id = ?2",
+                    params![val.to_string(), vid],
+                )?;
+            }
+            Ok(())
+        });
+    }
+
+    mgr.update_progress(&job.id, 0.35, Some("正在生成悬停预览"));
     let preview_path = derived.join("preview.mp4");
     let has_preview = match make_preview(&settings.ffmpeg, &src, &info, &preview_path, ctrl).await {
         Ok(()) => true,
@@ -244,8 +301,8 @@ async fn handle_ingest(
     mgr.db
         .write(|conn| {
             conn.execute(
-                "UPDATE videos SET status = 'ready', error = NULL, has_preview = ?1, has_sprite = ?2, playable_path = COALESCE(?3, playable_path), updated_at = ?4 WHERE id = ?5",
-                params![has_preview, has_sprite, playable_rel, now, vid],
+                "UPDATE videos SET status = 'ready', error = NULL, has_poster = ?1, has_preview = ?2, has_sprite = ?3, playable_path = COALESCE(?4, playable_path), updated_at = ?5 WHERE id = ?6",
+                params![has_poster, has_preview, has_sprite, playable_rel, now, vid],
             )?;
             Ok(())
         })

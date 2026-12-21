@@ -1668,26 +1668,81 @@ async fn run_edit_inner(
         .collect();
     let edit_json = serde_json::to_string(edit).unwrap_or_else(|_| "{}".into());
     let sources_json = Value::Array(edit_sources).to_string();
-    let meta_json = Value::Object(out_info.to_meta()).to_string();
+    let mut out_meta = out_info.to_meta();
+    let poster_ver = Utc::now().timestamp();
 
     let result_vid = if output_opts.mode == "replace" {
         let backup_id = Uuid::new_v4().simple().to_string();
+        let old_poster = settings
+            .derived_dir()
+            .join(&primary_video.id)
+            .join("poster.jpg");
+        let backup_derived = settings.derived_dir().join(&backup_id);
+        let backup_has_poster = if old_poster.is_file() {
+            fs::create_dir_all(&backup_derived).is_ok()
+                && fs::copy(&old_poster, backup_derived.join("poster.jpg")).is_ok()
+        } else {
+            false
+        };
+
+        let custom_cover = primary_video
+            .meta
+            .get("custom_cover")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let (has_poster, next_cover_time) = if custom_cover && old_poster.is_file() {
+            out_meta.insert("custom_cover".into(), json!(true));
+            if let Some(pv) = primary_video.meta.get("poster_version") {
+                out_meta.insert("poster_version".into(), pv.clone());
+            }
+            (true, None)
+        } else {
+            let preserved_time = primary_video
+                .cover_time
+                .filter(|&t| t >= 0.0 && (out_info.duration <= 0.0 || t < out_info.duration));
+            let target_time = preserved_time
+                .unwrap_or_else(|| crate::media::derive::default_cover_time(&out_info));
+            match crate::media::derive::make_poster(
+                ffmpeg,
+                &dest,
+                target_time,
+                &old_poster,
+                &out_info,
+            )
+            .await
+            {
+                Ok(actual_time) => {
+                    out_meta.insert("poster_version".into(), json!(poster_ver));
+                    if preserved_time.is_none() {
+                        out_meta.insert("auto_cover_time".into(), json!(actual_time));
+                    }
+                    (true, preserved_time)
+                }
+                Err(_) => {
+                    let _ = fs::remove_file(&old_poster);
+                    (false, None)
+                }
+            }
+        };
+        let meta_json = Value::Object(out_meta).to_string();
+
         mgr.db
             .write(|conn| {
                 let tx = conn.transaction()?;
                 // Save replaced original into trash so the user can still recover it.
                 tx.execute(
                     "INSERT INTO videos (id, title, description, original_name, file_path, folder_id, status, size, duration, width, height, fps, bitrate, container, video_codec, audio_codec, meta, has_poster, has_preview, has_sprite, asset_version, created_at, updated_at, deleted_at, rating, favorite, captured_at, source_video_id, edit_params, edit_sources, edited_at)
-                     SELECT ?1, title, description, original_name, file_path, folder_id, status, size, duration, width, height, fps, bitrate, container, video_codec, audio_codec, meta, 0, 0, 0, asset_version, created_at, updated_at, ?2, rating, favorite, captured_at, source_video_id, edit_params, edit_sources, edited_at
-                     FROM videos WHERE id = ?3",
-                    params![backup_id, now, primary_video.id],
+                     SELECT ?1, title, description, original_name, file_path, folder_id, status, size, duration, width, height, fps, bitrate, container, video_codec, audio_codec, meta, ?2, 0, 0, asset_version, created_at, updated_at, ?3, rating, favorite, captured_at, source_video_id, edit_params, edit_sources, edited_at
+                     FROM videos WHERE id = ?4",
+                    params![backup_id, backup_has_poster, now, primary_video.id],
                 )?;
                 tx.execute(
-                    "UPDATE videos SET file_path=?1, playable_path=NULL, size=?2, duration=?3, width=?4, height=?5, fps=?6, bitrate=?7, container=?8, video_codec=?9, audio_codec=?10, meta=?11, status='ready', asset_version=asset_version+1, source_video_id=?12, edit_params=?13, edit_sources=?14, edited_at=?15, updated_at=?15 WHERE id=?16",
+                    "UPDATE videos SET file_path=?1, playable_path=NULL, size=?2, duration=?3, width=?4, height=?5, fps=?6, bitrate=?7, container=?8, video_codec=?9, audio_codec=?10, meta=?11, has_poster=?12, cover_time=?13, status='ready', asset_version=asset_version+1, source_video_id=?14, edit_params=?15, edit_sources=?16, edited_at=?17, updated_at=?17 WHERE id=?18",
                     params![
                         encoded_path, out_size, out_info.duration, out_info.width, out_info.height,
                         out_info.fps, out_info.bitrate, out_info.container, out_info.video_codec,
-                        out_info.audio_codec, meta_json, backup_id, edit_json, sources_json, now, primary_video.id,
+                        out_info.audio_codec, meta_json, has_poster, next_cover_time, backup_id,
+                        edit_json, sources_json, now, primary_video.id,
                     ],
                 )?;
                 tx.execute("UPDATE jobs SET result_video_id = ?1 WHERE id = ?2", params![primary_video.id, job.id])?;
@@ -1697,6 +1752,26 @@ async fn run_edit_inner(
             .map_err(|e| FfmpegError::Io(e.to_string()))?;
         primary_video.id.clone()
     } else {
+        let new_poster = settings.derived_dir().join(&new_vid).join("poster.jpg");
+        let target_time = crate::media::derive::default_cover_time(&out_info);
+        let has_poster = match crate::media::derive::make_poster(
+            ffmpeg,
+            &dest,
+            target_time,
+            &new_poster,
+            &out_info,
+        )
+        .await
+        {
+            Ok(actual_time) => {
+                out_meta.insert("poster_version".into(), json!(poster_ver));
+                out_meta.insert("auto_cover_time".into(), json!(actual_time));
+                true
+            }
+            Err(_) => false,
+        };
+        let meta_json = Value::Object(out_meta).to_string();
+
         let title = output_opts
             .title
             .as_deref()
@@ -1710,12 +1785,12 @@ async fn run_edit_inner(
                 let tx = conn.transaction()?;
                 tx.execute(
                     "INSERT INTO videos (id, title, description, original_name, file_path, folder_id, status, size, duration, width, height, fps, bitrate, container, video_codec, audio_codec, meta, has_poster, has_preview, has_sprite, asset_version, created_at, updated_at, rating, favorite, captured_at, source_video_id, edit_params, edit_sources, edited_at, metadata_overrides, custom_fields)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'ready', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, 0, 0, 0, 1, ?17, ?17, 0, 0, ?18, ?19, ?20, ?21, ?17, ?22, ?23)",
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'ready', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 0, 0, 1, ?18, ?18, 0, 0, ?19, ?20, ?21, ?22, ?18, ?23, ?24)",
                     params![
                         new_vid, title, primary_video.description, orig_name, encoded_path,
                         primary_video.folder_id, out_size, out_info.duration, out_info.width,
                         out_info.height, out_info.fps, out_info.bitrate, out_info.container,
-                        out_info.video_codec, out_info.audio_codec, meta_json, now,
+                        out_info.video_codec, out_info.audio_codec, meta_json, has_poster, now,
                         primary_video.captured_at, primary_video.id, edit_json, sources_json,
                         Value::Object(primary_video.metadata_overrides.clone()).to_string(),
                         primary_video.custom_fields.to_string(),

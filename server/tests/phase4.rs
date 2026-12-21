@@ -234,6 +234,12 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     assert_eq!(trimmed_v["title"], "Trimmed A");
     assert_eq!(trimmed_v["source_video_id"], vid_a);
     assert!(trimmed_v["duration"].as_f64().unwrap() > 0.5);
+    let trimmed_poster_url = trimmed_v["poster_url"]
+        .as_str()
+        .expect("new edited video should have auto-generated poster_url");
+    let (s, trimmed_poster) = req_bytes(&app, Method::GET, trimmed_poster_url).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(trimmed_poster.starts_with(&[0xFF, 0xD8]));
 
     // 3. History + Recreate from history
     let (s, hist) = req_json(
@@ -459,6 +465,12 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     let (s, after_b) = req_json(&app, Method::GET, &format!("/api/videos/{vid_b}"), None).await;
     assert_eq!(s, StatusCode::OK);
     assert!(after_b["size"].as_i64().unwrap() < old_size);
+    let after_poster_url = after_b["poster_url"]
+        .as_str()
+        .expect("replaced edited video should keep/regenerate poster_url");
+    let (s, after_poster) = req_bytes(&app, Method::GET, after_poster_url).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(after_poster.starts_with(&[0xFF, 0xD8]));
     let (s, trash) = req_json(&app, Method::GET, "/api/videos?trash=true", None).await;
     assert_eq!(s, StatusCode::OK);
     assert!(

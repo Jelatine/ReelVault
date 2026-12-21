@@ -43,6 +43,16 @@ pub fn normalize_vf(info: &MediaInfo, extra: Option<&str>) -> String {
     parts.join(",")
 }
 
+pub const POSTER_WIDTH: i64 = 640;
+
+pub fn default_cover_time(info: &MediaInfo) -> f64 {
+    if info.duration > 1.0 {
+        ((info.duration * 0.1).min(10.0) * 1000.0).round() / 1000.0
+    } else {
+        0.0
+    }
+}
+
 pub async fn extract_frame(
     ffmpeg: &str,
     src: &Path,
@@ -50,24 +60,95 @@ pub async fn extract_frame(
     out: &Path,
     info: Option<&MediaInfo>,
 ) -> Result<(), FfmpegError> {
+    extract_frame_scaled(ffmpeg, src, time, out, info, None).await
+}
+
+async fn extract_frame_scaled(
+    ffmpeg: &str,
+    src: &Path,
+    time: f64,
+    out: &Path,
+    info: Option<&MediaInfo>,
+    max_width: Option<i64>,
+) -> Result<(), FfmpegError> {
+    let clamped = match info {
+        Some(i) if i.duration > 0.0 => time.clamp(0.0, (i.duration - 0.05).max(0.0)),
+        _ => time.max(0.0),
+    };
     let mut args = vec![
         "-y".into(),
         "-ss".into(),
-        format!("{:.3}", time.max(0.0)),
+        format!("{clamped:.3}"),
         "-i".into(),
         src.to_string_lossy().to_string(),
+        "-map".into(),
+        "0:v:0".into(),
         "-frames:v".into(),
         "1".into(),
     ];
-    if let Some(i) = info {
-        let vf = normalize_vf(i, None);
-        if !vf.is_empty() {
-            args.extend(["-vf".into(), vf]);
+    let scale = max_width.and_then(|w| {
+        if info.is_none_or(|i| i.width <= 0 || i.width > w) {
+            Some(format!("scale='min({w},iw)':-2"))
+        } else {
+            None
         }
+    });
+    let vf = match info {
+        Some(i) => normalize_vf(i, scale.as_deref()),
+        None => scale.unwrap_or_default(),
+    };
+    if !vf.is_empty() {
+        args.extend(["-vf".into(), vf]);
     }
     args.extend(["-q:v".into(), "2".into(), out.to_string_lossy().to_string()]);
     run_ffmpeg_simple(ffmpeg, &args, None, 60).await?;
+    let size = fs::metadata(out).map(|m| m.len()).unwrap_or(0);
+    if size == 0 {
+        let _ = fs::remove_file(out);
+        return Err(FfmpegError::Io("未生成视频帧".into()));
+    }
     Ok(())
+}
+
+pub async fn make_poster(
+    ffmpeg: &str,
+    src: &Path,
+    time: f64,
+    out: &Path,
+    info: &MediaInfo,
+) -> Result<f64, FfmpegError> {
+    let clamped = if info.duration > 0.0 {
+        time.clamp(0.0, (info.duration - 0.05).max(0.0))
+    } else {
+        time.max(0.0)
+    };
+    let parent = out.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| FfmpegError::Io(e.to_string()))?;
+    let tmp = parent.join(format!(".poster-{}.jpg", uuid::Uuid::new_v4().simple()));
+
+    match extract_frame_scaled(ffmpeg, src, clamped, &tmp, Some(info), Some(POSTER_WIDTH)).await {
+        Ok(()) => {
+            fs::rename(&tmp, out).map_err(|e| {
+                let _ = fs::remove_file(&tmp);
+                FfmpegError::Io(e.to_string())
+            })?;
+            Ok((clamped * 1000.0).round() / 1000.0)
+        }
+        Err(first_err) => {
+            let _ = fs::remove_file(&tmp);
+            if clamped > 0.0 {
+                extract_frame_scaled(ffmpeg, src, 0.0, &tmp, Some(info), Some(POSTER_WIDTH))
+                    .await?;
+                fs::rename(&tmp, out).map_err(|e| {
+                    let _ = fs::remove_file(&tmp);
+                    FfmpegError::Io(e.to_string())
+                })?;
+                Ok(0.0)
+            } else {
+                Err(first_err)
+            }
+        }
+    }
 }
 
 pub async fn make_waveform(

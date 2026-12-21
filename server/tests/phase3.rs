@@ -150,12 +150,34 @@ async fn real_ffmpeg_ingest_timing_cover_hls_and_analysis() {
     let done = wait_job_done(&app, ingest_id).await;
     assert_eq!(done["status"], "succeeded", "ingest failed: {done}");
 
-    // Verify video is ready with probed metadata, preview, sprite, waveform
+    // Verify video is ready with probed metadata, auto poster, preview, sprite, waveform
     let (s, ready_vid) = req_json(&app, Method::GET, &format!("/api/videos/{vid}"), None).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(ready_vid["status"], "ready");
     assert_eq!(ready_vid["width"], 320);
     assert_eq!(ready_vid["height"], 240);
+    let poster_url = ready_vid["poster_url"]
+        .as_str()
+        .expect("ingest should automatically generate poster_url");
+    assert!(
+        ready_vid["media"]["auto_cover_time"].as_f64().is_some(),
+        "ingest should record auto_cover_time: {ready_vid}"
+    );
+    let mut poster_req = Request::builder()
+        .method(Method::GET)
+        .uri(poster_url)
+        .header(header::HOST, "localhost:34123")
+        .header("x-requested-with", "ReelVault")
+        .body(Body::empty())
+        .unwrap();
+    poster_req.extensions_mut().insert(ConnectInfo(peer()));
+    let poster_resp = app.clone().oneshot(poster_req).await.unwrap();
+    assert_eq!(poster_resp.status(), StatusCode::OK);
+    let poster_bytes = poster_resp.into_body().collect().await.unwrap().to_bytes();
+    assert!(
+        poster_bytes.starts_with(&[0xFF, 0xD8]),
+        "expected JPEG header for auto-generated poster"
+    );
     assert!(ready_vid["preview_url"].as_str().is_some());
     assert!(ready_vid["thumbnails_url"].as_str().is_some());
     assert!(ready_vid["waveform_url"].as_str().is_some());
