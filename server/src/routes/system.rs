@@ -11,7 +11,7 @@ use axum::{
 use rusqlite::params;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
     AppState, VERSION,
@@ -19,8 +19,10 @@ use crate::{
     backup::create_backup,
     cleanup::{inspect_cleanup, run_cleanup},
     error::{ApiError, ApiResult},
+    library::{get_video, location_of},
     locations::paths_overlap,
-    storage::{storage_snapshot, upload_requirements},
+    media::ops::{EditOp, OutputOptions},
+    storage::{edit_bytes, job_requirements, storage_snapshot, upload_requirements},
 };
 
 pub fn router() -> Router<AppState> {
@@ -187,7 +189,7 @@ async fn storage_status(State(state): State<AppState>, _auth: AuthUser) -> ApiRe
     let settings = state.settings.read().expect("settings lock").clone();
     let snap = state
         .db
-        .read(|conn| storage_snapshot(conn, &settings, &HashMap::new()))?;
+        .read(|conn| storage_snapshot(conn, &settings, None))?;
     Ok(Json(snap))
 }
 
@@ -230,7 +232,7 @@ async fn update_storage(
     };
     let snap = state
         .db
-        .read(|conn| storage_snapshot(conn, &settings, &HashMap::new()))?;
+        .read(|conn| storage_snapshot(conn, &settings, None))?;
     Ok(Json(snap))
 }
 
@@ -238,7 +240,26 @@ async fn update_storage(
 #[serde(default)]
 struct StorageEstimateBody {
     upload_sizes: Vec<i64>,
+    video_ids: Vec<String>,
+    edit: Option<EditOp>,
+    batch: bool,
     storage_id: Option<String>,
+    output: Option<OutputOptions>,
+}
+
+fn valid_storage_id(id: &str) -> bool {
+    id == "local"
+        || (id.len() == 32
+            && id
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+fn add_plan(reqs: &mut HashMap<String, u64>, plan: HashMap<String, u64>) {
+    for (k, v) in plan {
+        let entry = reqs.entry(k).or_insert(0);
+        *entry = entry.saturating_add(v);
+    }
 }
 
 async fn storage_estimate(
@@ -246,22 +267,116 @@ async fn storage_estimate(
     _auth: AuthUser,
     Json(body): Json<StorageEstimateBody>,
 ) -> ApiResult<Json<Value>> {
+    if body.upload_sizes.len() > 1000 || body.video_ids.len() > 1000 {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "单次预估条目数不能超过 1000",
+        ));
+    }
     if body.upload_sizes.iter().any(|&s| s <= 0) {
         return Err(ApiError::bad_request("文件大小无效", "upload_size_invalid"));
     }
+    if let Some(ref sid) = body.storage_id
+        && !valid_storage_id(sid)
+    {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "存储位置标识无效",
+        ));
+    }
+
     let settings = state.settings.read().expect("settings lock").clone();
     let loc = body
         .storage_id
         .unwrap_or_else(|| settings.storage_default.clone());
+    let output = body.output.unwrap_or_default();
+
     let mut reqs: HashMap<String, u64> = HashMap::new();
     for size in body.upload_sizes {
-        for (k, v) in upload_requirements(size as u64, &loc, &settings) {
-            *reqs.entry(k).or_insert(0) += v;
-        }
+        add_plan(&mut reqs, upload_requirements(size as u64, &loc, &settings));
     }
-    let snap = state
-        .db
-        .read(|conn| storage_snapshot(conn, &settings, &reqs))?;
+
+    let snap = state.db.read(|conn| -> rusqlite::Result<ApiResult<Value>> {
+        if let Some(ref edit) = body.edit {
+            let mut ids = body.video_ids.clone();
+            match edit {
+                EditOp::Merge { video_ids, .. } | EditOp::Composite { video_ids, .. } => {
+                    if body.batch {
+                        return Ok(Err(ApiError::bad_request(
+                            "多源操作不能用于每视频独立批处理",
+                            "batch_multi_source_unsupported",
+                        )));
+                    }
+                    let mut merged = Vec::new();
+                    let mut seen = HashSet::new();
+                    for vid in ids.iter().filter(|id| !video_ids.contains(id)) {
+                        if seen.insert(vid.clone()) {
+                            merged.push(vid.clone());
+                        }
+                    }
+                    for vid in video_ids {
+                        if seen.insert(vid.clone()) {
+                            merged.push(vid.clone());
+                        }
+                    }
+                    ids = merged;
+                }
+                _ => {}
+            }
+            if ids.is_empty() {
+                return Ok(Err(ApiError::not_found(
+                    "源视频不存在",
+                    "source_video_not_found",
+                )));
+            }
+            let mut source_paths: HashMap<String, String> = HashMap::new();
+            for vid in &ids {
+                match get_video(conn, vid, false) {
+                    Ok(v) => {
+                        source_paths.insert(vid.clone(), v.file_path);
+                    }
+                    Err(_) => {
+                        return Ok(Err(ApiError::not_found(
+                            "源视频不存在或已删除",
+                            "source_video_not_found",
+                        )));
+                    }
+                }
+            }
+            let groups: Vec<Vec<String>> = if body.batch {
+                let mut seen = HashSet::new();
+                ids.into_iter()
+                    .filter(|id| seen.insert(id.clone()))
+                    .map(|id| vec![id])
+                    .collect()
+            } else {
+                vec![ids]
+            };
+            for group in groups {
+                let target = if edit.is_download_only() {
+                    "local".to_string()
+                } else if output.mode == "replace" || matches!(edit, EditOp::EmbedCover {}) {
+                    source_paths
+                        .get(&group[0])
+                        .map(|p| location_of(p))
+                        .unwrap_or_else(|| "local".to_string())
+                } else {
+                    output
+                        .storage_id
+                        .clone()
+                        .unwrap_or_else(|| settings.storage_default.clone())
+                };
+                let est = match edit_bytes(conn, edit, &group) {
+                    Ok(v) => v,
+                    Err(e) => return Ok(Err(e)),
+                };
+                add_plan(&mut reqs, job_requirements("edit", Some(edit), &target, est));
+            }
+        }
+        Ok(Ok(storage_snapshot(conn, &settings, Some(&reqs))?))
+    })??;
     Ok(Json(snap))
 }
 

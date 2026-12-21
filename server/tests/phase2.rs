@@ -163,16 +163,102 @@ async fn chunked_upload_multi_storage_importer_backup_restore_and_font() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(imp2["imported"], 0);
 
-    // 4. Storage snapshot & estimate
+    // 4. Storage snapshot & estimate (frontend StorageStatus contract)
+    let (s, status) = req_json(&app, Method::GET, "/api/system/storage", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(status["total"].as_u64().unwrap() > 0);
+    assert!(status["free"].as_u64().unwrap() > 0);
+    assert!(status["available_bytes"].as_u64().is_some());
+    assert!(status["reserved_bytes"].as_u64().is_some());
+    assert!(status["warning_bytes"].as_u64().is_some());
+    assert!(status["low_space"].as_bool().is_some());
+    assert_eq!(status["sufficient"], true);
+
     let (s, est) = req_json(
         &app,
         Method::POST,
         "/api/system/storage/estimate",
-        Some(json!({ "upload_sizes": [1048576] })),
+        Some(json!({ "upload_sizes": [2_600_000] })),
     )
     .await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(est["enough"], true);
+    assert_eq!(est["sufficient"], true);
+    assert!(est["required_bytes"].as_u64().unwrap() > 2_600_000);
+    assert!(est["available_bytes"].as_u64().unwrap() > 0);
+    let est_locs = est["locations"].as_array().unwrap();
+    assert!(!est_locs.is_empty());
+    assert_eq!(est_locs[0]["id"], "local");
+    assert_eq!(est_locs[0]["available"], true);
+    assert!(est_locs[0]["required_bytes"].as_u64().unwrap() > 2_600_000);
+    assert!(est_locs[0]["available_bytes"].as_u64().unwrap() > 0);
+    assert!(est_locs[0]["reserved_bytes"].as_u64().is_some());
+    assert!(est_locs[0]["warning_bytes"].as_u64().is_some());
+    assert!(est_locs[0]["low_space"].as_bool().is_some());
+
+    // Edit storage estimate (preflightEdit contract)
+    let video_id = video["id"].as_str().unwrap();
+    let (s, edit_est) = req_json(
+        &app,
+        Method::POST,
+        "/api/system/storage/estimate",
+        Some(json!({
+            "video_ids": [video_id],
+            "edit": { "op": "rotate", "angle": 90, "flip": "none", "crf": 20, "mode": "auto" },
+            "batch": false,
+            "output": { "mode": "new" }
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(edit_est["sufficient"], true);
+    assert!(edit_est["required_bytes"].as_u64().unwrap() > 0);
+
+    // Warning threshold sets low_space & warning_bytes; 0/0 disables low_space
+    let (s, warn_off) = req_json(
+        &app,
+        Method::PUT,
+        "/api/system/storage",
+        Some(json!({ "warning_mb": 0, "warning_percent": 0 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(warn_off["warning_bytes"], 0);
+    assert_eq!(warn_off["low_space"], false);
+
+    let (s, warn_on) = req_json(
+        &app,
+        Method::PUT,
+        "/api/system/storage",
+        Some(json!({ "warning_mb": 0, "warning_percent": 100 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(warn_on["low_space"], true);
+    assert_eq!(warn_on["warning_bytes"], warn_on["total"]);
+
+    // Restore default warning settings
+    let (s, _) = req_json(
+        &app,
+        Method::PUT,
+        "/api/system/storage",
+        Some(json!({ "warning_mb": 1024, "warning_percent": 5 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+
+    // Unknown/unavailable storage_id marks sufficient = false
+    let (s, missing_est) = req_json(
+        &app,
+        Method::POST,
+        "/api/system/storage/estimate",
+        Some(json!({
+            "upload_sizes": [1048576],
+            "storage_id": "0123456789abcdef0123456789abcdef"
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(missing_est["sufficient"], false);
 
     // 5. Online backup ZIP export + offline restore into a brand new dir
     let mut b_req = Request::builder()
