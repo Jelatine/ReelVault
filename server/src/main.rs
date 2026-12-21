@@ -1,9 +1,73 @@
-use reelvault_server::{AppState, VERSION, build_app, config::Settings, db::LibraryLock};
-use std::net::SocketAddr;
+use reelvault_server::{
+    AppState, VERSION, backup, build_app, config::Settings, db::LibraryLock,
+    maintenance::spawn_maintenance,
+};
+use std::{net::SocketAddr, path::PathBuf};
 use tracing_subscriber::{EnvFilter, fmt};
+
+fn maybe_run_cli() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) != Some("backup") {
+        return None;
+    }
+    let sub = args.get(2).map(String::as_str).unwrap_or("");
+    let get_flag = |flag: &str| -> Option<String> {
+        args.windows(2)
+            .find(|w| w[0] == flag)
+            .map(|w| w[1].clone())
+    };
+    let has_flag = |flag: &str| args.iter().any(|a| a == flag);
+
+    match sub {
+        "export" => {
+            let mut settings = Settings::load().unwrap_or_default();
+            if let Some(d) = get_flag("--data-dir") {
+                settings.data_dir = PathBuf::from(d);
+            }
+            let out = get_flag("--output").map(PathBuf::from);
+            match backup::create_backup(&settings, out, "cli") {
+                Ok(p) => {
+                    println!("{}", p.display());
+                    Some(0)
+                }
+                Err(e) => {
+                    eprintln!("backup export failed: {e}");
+                    Some(1)
+                }
+            }
+        }
+        "restore" => {
+            let Some(archive) = get_flag("--archive") else {
+                eprintln!("usage: reelvault backup restore --archive <zip> --data-dir <dir> [--replace]");
+                return Some(2);
+            };
+            let data_dir = get_flag("--data-dir")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| Settings::load().map(|s| s.data_dir).unwrap_or_else(|_| PathBuf::from("./data")));
+            match backup::restore_backup(&PathBuf::from(archive), &data_dir, has_flag("--replace")) {
+                Ok(cfg) => {
+                    println!("restored successfully; config written to {}", cfg.display());
+                    Some(0)
+                }
+                Err(e) => {
+                    eprintln!("backup restore failed: {e}");
+                    Some(1)
+                }
+            }
+        }
+        _ => {
+            eprintln!("usage: reelvault backup <export|restore> ...");
+            Some(2)
+        }
+    }
+}
 
 #[tokio::main]
 async fn main() {
+    if let Some(code) = maybe_run_cli() {
+        std::process::exit(code);
+    }
+
     fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
@@ -36,6 +100,9 @@ async fn main() {
         }
     };
 
+    let watcher = state.importer.spawn_watcher();
+    let maint = spawn_maintenance(state.db.clone(), state.settings.clone());
+
     let app = build_app(state);
     let listener = match tokio::net::TcpListener::bind(&bind_addr).await {
         Ok(l) => l,
@@ -60,6 +127,9 @@ async fn main() {
         tracing::error!("server error: {err}");
         std::process::exit(1);
     }
+
+    watcher.abort();
+    maint.abort();
 }
 
 async fn shutdown_signal() {

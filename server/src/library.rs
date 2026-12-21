@@ -31,12 +31,34 @@ pub fn is_video_ext(path: &Path) -> bool {
 }
 
 pub fn location_of(file_path: &str) -> String {
-    if let Some(rest) = file_path.strip_prefix("loc:")
+    if let Some(rest) = file_path.strip_prefix("volumes/")
         && let Some((id, _)) = rest.split_once('/')
     {
         return id.to_string();
     }
     "local".to_string()
+}
+
+pub fn ext_of(name: &str) -> String {
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| format!(".{}", e.to_ascii_lowercase()))
+        .unwrap_or_default();
+    if VIDEO_EXTENSIONS.contains(&ext.as_str()) {
+        ext
+    } else {
+        ".mp4".to_string()
+    }
+}
+
+pub fn stem_of(name: &str) -> String {
+    Path::new(name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("video")
+        .to_string()
 }
 
 pub fn normalize_pinyin_query(value: &str) -> Option<String> {

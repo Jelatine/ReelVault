@@ -1,3 +1,4 @@
+pub mod assets;
 pub mod auth;
 pub mod auto_groups;
 pub mod bookmarks;
@@ -6,11 +7,13 @@ pub mod dashboard;
 pub mod folders;
 pub mod history;
 pub mod local_play;
+pub mod locations;
 pub mod playback;
 pub mod search;
 pub mod smart_folders;
 pub mod system;
 pub mod tags;
+pub mod uploads;
 pub mod videos;
 
 use axum::{
@@ -38,6 +41,9 @@ pub fn api_router() -> Router<AppState> {
         .merge(bookmarks::router())
         .merge(history::router())
         .merge(local_play::router())
+        .merge(locations::router())
+        .merge(uploads::router())
+        .merge(assets::router())
         .merge(videos::router())
 }
 

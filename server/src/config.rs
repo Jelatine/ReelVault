@@ -290,14 +290,27 @@ impl Settings {
             .find(|dir| dir.join("index.html").is_file())
     }
 
-    /// Resolve a stored relative path (including multi-storage `loc:<id>/<rel>` paths).
+    /// Resolve a stored relative path (including multi-storage `volumes/<id>/<rel>` paths).
     pub fn resolve_media_path(&self, rel: &str) -> PathBuf {
-        if let Some(rest) = rel.strip_prefix("loc:")
+        if let Some(rest) = rel.strip_prefix("volumes/")
             && let Some((id, sub)) = rest.split_once('/')
             && let Some(root) = self.storage_locations.get(id)
         {
             return root.path.join(sub);
         }
         self.data_dir.join(Path::new(rel))
+    }
+
+    pub fn resolve_font_path(&self) -> Option<PathBuf> {
+        let mut candidates = Vec::new();
+        if let Ok(exe) = env::current_exe()
+            && let Some(parent) = exe.parent()
+        {
+            candidates.push(parent.join("resources/fonts/NotoSansCJKsc-Regular.otf"));
+        }
+        candidates.push(PathBuf::from("server/resources/fonts/NotoSansCJKsc-Regular.otf"));
+        candidates.push(PathBuf::from("resources/fonts/NotoSansCJKsc-Regular.otf"));
+        candidates.push(PathBuf::from("backend/reelvault/resources/fonts/NotoSansCJKsc-Regular.otf"));
+        candidates.into_iter().find(|p| p.is_file())
     }
 }

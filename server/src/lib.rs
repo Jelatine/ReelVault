@@ -1,12 +1,17 @@
 pub mod auth;
+pub mod backup;
 pub mod cleanup;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod importer;
 pub mod library;
+pub mod locations;
+pub mod maintenance;
 pub mod media;
 pub mod routes;
 pub mod search_syntax;
+pub mod storage;
 pub mod streaming;
 
 use axum::{Router, middleware};
@@ -20,8 +25,9 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::{LoginLimiter, bootstrap_admin, csrf_middleware},
-    config::Settings,
+    config::{Settings, StorageRoot},
     db::Db,
+    importer::Importer,
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -31,6 +37,7 @@ pub struct AppState {
     pub settings: Arc<RwLock<Settings>>,
     pub db: Db,
     pub login_limiter: LoginLimiter,
+    pub importer: Importer,
     pub static_dir: Option<PathBuf>,
     pub ffmpeg_version: String,
 }
@@ -83,6 +90,41 @@ fn apply_runtime_settings(db: &Db, settings: &mut Settings) -> Result<(), String
         {
             settings.encoder = enc.to_string();
         }
+        if let Some(raw) = conn
+            .query_row(
+                "SELECT value FROM runtime_settings WHERE \"key\" = 'storage'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            if let Some(mb) = val.get("storage_warning_mb").and_then(|v| v.as_u64()) {
+                settings.storage_warning_mb = mb;
+            }
+            if let Some(pct) = val.get("storage_warning_percent").and_then(|v| v.as_u64()) {
+                settings.storage_warning_percent = pct.min(100) as u8;
+            }
+        }
+        if let Some(raw) = conn
+            .query_row(
+                "SELECT value FROM runtime_settings WHERE \"key\" = 'storage_locations'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            if let Some(locs) = val
+                .get("storage_locations")
+                .and_then(|v| serde_json::from_value::<std::collections::BTreeMap<String, StorageRoot>>(v.clone()).ok())
+            {
+                settings.storage_locations = locs;
+            }
+            if let Some(def) = val.get("storage_default").and_then(|v| v.as_str()) {
+                settings.storage_default = if def == "s3" { "local".to_string() } else { def.to_string() };
+            }
+        }
         Ok(())
     })
     .map_err(|e| format!("failed loading runtime_settings: {e}"))
@@ -110,11 +152,14 @@ impl AppState {
         );
         let static_dir = settings.resolve_static_dir();
         let ffmpeg_version = detect_ffmpeg_version(&settings.ffmpeg);
+        let shared_settings = Arc::new(RwLock::new(settings));
+        let importer = Importer::new(db.clone(), shared_settings.clone());
 
         Ok(Self {
-            settings: Arc::new(RwLock::new(settings)),
+            settings: shared_settings,
             db,
             login_limiter,
+            importer,
             static_dir,
             ffmpeg_version,
         })
