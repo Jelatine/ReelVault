@@ -4,6 +4,7 @@ pub mod auto_groups;
 pub mod bookmarks;
 pub mod collections;
 pub mod dashboard;
+pub mod edit;
 pub mod folders;
 pub mod history;
 pub mod jobs;
@@ -47,6 +48,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(uploads::router())
         .merge(assets::router())
         .merge(jobs::router())
+        .merge(edit::router())
         .merge(media_ops::router())
         .merge(videos::router())
 }

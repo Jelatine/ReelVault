@@ -38,7 +38,7 @@ pub async fn dispatch(
         "scenes" => handle_scenes(mgr, job, ctrl).await,
         "duplicates" => handle_duplicates(mgr, job, ctrl).await,
         "analysis" => handle_analysis(mgr, job, ctrl).await,
-        "edit" => Err(FfmpegError::Io("编辑任务执行器将在 Phase 4 接入".into())),
+        "edit" => crate::media::ops::exec::execute_edit(mgr, job, ctrl).await,
         other => Err(FfmpegError::Io(format!("未知任务类型：{other}"))),
     }
 }
