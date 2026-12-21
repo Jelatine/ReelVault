@@ -513,53 +513,59 @@ impl FromRequestParts<AppState> for AuthUser {
         let allow_local_bypass =
             settings.local_no_auth && is_loopback_request(peer, &parts.headers);
 
-        state.db.write(|conn| {
-            if let Some(sess) = lookup_session(conn, token.as_deref())? {
-                let user: Option<UserRow> = conn
-                    .query_row(
-                        "SELECT id, username, password_hash FROM users WHERE id = ?1",
-                        [sess.user_id],
-                        |r| {
-                            Ok(UserRow {
-                                id: r.get(0)?,
-                                username: r.get(1)?,
-                                password_hash: r.get(2)?,
-                            })
-                        },
-                    )
-                    .optional()?;
-                if let Some(user) = user {
-                    let _ = touch_session(conn, &settings, &sess, &ip);
-                    return Ok(Ok(AuthUser {
-                        user_id: user.id,
-                        username: user.username,
-                        session_id: sess.id,
-                        remember: sess.remember,
-                        local_bypass: false,
-                    }));
-                }
-            }
-
-            if allow_local_bypass {
-                match ensure_local_admin(conn, &settings) {
-                    Ok(user) => {
+        // Waiting for the SQLite writer must not occupy a Tokio worker.
+        let db = state.db.clone();
+        tokio::task::spawn_blocking(move || {
+            db.write(|conn| {
+                if let Some(sess) = lookup_session(conn, token.as_deref())? {
+                    let user: Option<UserRow> = conn
+                        .query_row(
+                            "SELECT id, username, password_hash FROM users WHERE id = ?1",
+                            [sess.user_id],
+                            |r| {
+                                Ok(UserRow {
+                                    id: r.get(0)?,
+                                    username: r.get(1)?,
+                                    password_hash: r.get(2)?,
+                                })
+                            },
+                        )
+                        .optional()?;
+                    if let Some(user) = user {
+                        let _ = touch_session(conn, &settings, &sess, &ip);
                         return Ok(Ok(AuthUser {
                             user_id: user.id,
                             username: user.username,
-                            session_id: LOCAL_NO_AUTH_SESSION.to_string(),
-                            remember: true,
-                            local_bypass: true,
+                            session_id: sess.id,
+                            remember: sess.remember,
+                            local_bypass: false,
                         }));
                     }
-                    Err(err) => return Ok(Err(err)),
                 }
-            }
 
-            Ok(Err(ApiError::unauthorized(
-                "请先登录",
-                "authentication_required",
-            )))
-        })?
+                if allow_local_bypass {
+                    match ensure_local_admin(conn, &settings) {
+                        Ok(user) => {
+                            return Ok(Ok(AuthUser {
+                                user_id: user.id,
+                                username: user.username,
+                                session_id: LOCAL_NO_AUTH_SESSION.to_string(),
+                                remember: true,
+                                local_bypass: true,
+                            }));
+                        }
+                        Err(err) => return Ok(Err(err)),
+                    }
+                }
+
+                Ok(Err(ApiError::unauthorized(
+                    "请先登录",
+                    "authentication_required",
+                )))
+            })
+        })
+        .await
+        .map_err(ApiError::internal)??
     }
 }
 

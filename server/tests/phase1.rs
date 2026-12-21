@@ -324,3 +324,43 @@ async fn folders_tags_videos_search_collections_bookmarks_playback_and_streaming
     assert_eq!(s, StatusCode::OK);
     assert_eq!(emptied["deleted"], 1);
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn range_requests_do_not_block_runtime_while_writer_is_busy() {
+    let (_dir, state, app) = setup_app();
+    seed_video(&state, "burst", "Burst", None, 0, 65536);
+    let (locked, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let writer = tokio::task::spawn_blocking(move || {
+        state
+            .db
+            .write(|_| {
+                locked.send(()).unwrap();
+                // Bound the wait so a regression fails instead of hanging the suite.
+                let released = wait.recv_timeout(std::time::Duration::from_secs(3)).is_ok();
+                Ok(released)
+            })
+            .unwrap()
+    });
+    ready.await.unwrap();
+    let mut requests = Vec::new();
+    for offset in 0..16 {
+        let mut req = Request::builder()
+            .uri("/api/videos/burst/stream")
+            .header(header::HOST, "localhost:34123")
+            .header(header::RANGE, format!("bytes={offset}-"))
+            .body(Body::empty())
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo(peer()));
+        requests.push(tokio::spawn(app.clone().oneshot(req)));
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    release.send(()).expect("runtime stalled behind the writer");
+    assert!(writer.await.unwrap());
+    for request in requests {
+        assert_eq!(
+            request.await.unwrap().unwrap().status(),
+            StatusCode::PARTIAL_CONTENT
+        );
+    }
+}

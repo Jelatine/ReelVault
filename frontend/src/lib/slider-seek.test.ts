@@ -76,3 +76,28 @@ test('bookmark and slider clicks share one pending unbuffered seek', () => {
   vi.advanceTimersByTime(300)
   expect(received).toEqual([10, 30, 40, 60])
 })
+
+test('a slow seek coalesces further cold clicks beyond the repeat window and logs completion', () => {
+  const { root, seek, received, dispose } = setup()
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+  try {
+    const video = root.querySelector('video')!
+    seek(1)
+    Object.defineProperty(video, 'seeking', { configurable: true, value: true })
+    vi.advanceTimersByTime(500)
+    seek(20)
+    vi.advanceTimersByTime(200)
+    seek(30)
+    expect(received).toEqual([1])
+    vi.advanceTimersByTime(300)
+    expect(received).toEqual([1, 30])
+    Object.defineProperty(video, 'seeking', { value: false })
+    video.currentTime = 30
+    video.dispatchEvent(new Event('seeked'))
+    expect(info).toHaveBeenCalledWith('[seek]', expect.stringMatching(/Z$/),
+      expect.objectContaining({ target: 30, actual: 30, result: 'seeked', elapsedMs: 300 }))
+  } finally {
+    dispose()
+    info.mockRestore()
+  }
+})

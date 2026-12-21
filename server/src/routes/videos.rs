@@ -40,7 +40,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/videos/{video_id}/restore", post(restore_video))
         .route("/api/videos/{video_id}/playlist", get(folder_playlist))
         .route("/api/videos/{video_id}/local-stream", post(local_stream))
-        .route("/api/videos/{video_id}/stream", get(stream_video))
+        .route(
+            "/api/videos/{video_id}/stream",
+            get(stream_video).layer(axum::middleware::from_fn(log_stream)),
+        )
         .route("/api/videos/{video_id}/download", get(download_video))
         .route("/api/videos/{video_id}/{name}", get(derived_file))
 }
@@ -857,6 +860,17 @@ struct StreamQuery {
     codec: Option<String>,
 }
 
+async fn log_stream(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let start = std::time::Instant::now();
+    tracing::info!(id, method = %req.method(), path = req.uri().path(), range = ?req.headers().get("range"), "stream request");
+    let response = next.run(req).await;
+    tracing::info!(id, status = response.status().as_u16(), range = ?response.headers().get("content-range"), elapsed_ms = start.elapsed().as_millis(), "stream headers ready");
+    response
+}
+
 async fn stream_video(
     State(state): State<AppState>,
     _auth: AuthUser,
@@ -865,10 +879,19 @@ async fn stream_video(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let video = state
-        .db
-        .read(|conn| Ok(get_video(conn, &video_id, true)))??;
-    let path = stream_path(&settings, &video, query.codec.as_deref() == Some("hevc"));
+    // Both SQLite and filesystem probes in stream_path can block on slow storage.
+    let path = tokio::task::spawn_blocking(move || -> ApiResult<_> {
+        let video = state
+            .db
+            .read(|conn| Ok(get_video(conn, &video_id, true)))??;
+        Ok(stream_path(
+            &settings,
+            &video,
+            query.codec.as_deref() == Some("hevc"),
+        ))
+    })
+    .await
+    .map_err(ApiError::internal)??;
     let mime = guess_video_mime(&path);
     stream_file_response(&path, &headers, mime, "private", None, true).await
 }
