@@ -117,25 +117,38 @@ function Fail([string]$Title, [string[]]$Details = @(), [string[]]$Actions = @()
     exit 1
 }
 
+function Test-PathSafe([string]$Path) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    try {
+        return [bool](Test-Path -LiteralPath $Path -ErrorAction SilentlyContinue)
+    } catch {
+        return $false
+    }
+}
+
 function Refresh-ProcessPath {
     $segments = New-Object System.Collections.Generic.List[string]
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 
     $addDir = {
-        param([string]$Dir)
+        param([string]$Dir, [bool]$RequireExists)
         if ([string]::IsNullOrWhiteSpace($Dir)) { return }
         $clean = $Dir.Trim().Trim('"')
-        if ($clean -and (Test-Path -LiteralPath $clean) -and $seen.Add($clean)) {
+        if (-not $clean) { return }
+        if ($RequireExists -and -not (Test-PathSafe $clean)) { return }
+        if ($seen.Add($clean)) {
             $segments.Add($clean)
         }
     }
 
-    foreach ($p in ($env:PATH -split ';')) { & $addDir $p }
+    foreach ($p in ($env:PATH -split ';')) { & $addDir $p $false }
     foreach ($scope in @("User", "Machine")) {
-        $regPath = [Environment]::GetEnvironmentVariable("Path", $scope)
-        if ($regPath) {
-            foreach ($p in ($regPath -split ';')) { & $addDir $p }
-        }
+        try {
+            $regPath = [Environment]::GetEnvironmentVariable("Path", $scope)
+            if ($regPath) {
+                foreach ($p in ($regPath -split ';')) { & $addDir $p $false }
+            }
+        } catch { }
     }
     # Common install locations if the user just installed tools via winget / rustup / installer.
     foreach ($extra in @(
@@ -144,7 +157,7 @@ function Refresh-ProcessPath {
         (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links"),
         (Join-Path $env:ProgramData "chocolatey\bin")
     )) {
-        & $addDir $extra
+        & $addDir $extra $true
     }
 
     $env:PATH = ($segments -join ';')
@@ -152,7 +165,7 @@ function Refresh-ProcessPath {
 
 function Resolve-Tool([string]$Name, [string]$ConfiguredPath, [string[]]$WingetPackageGlobs = @()) {
     if (-not [string]::IsNullOrWhiteSpace($ConfiguredPath)) {
-        if (Test-Path -LiteralPath $ConfiguredPath) {
+        if (Test-PathSafe $ConfiguredPath) {
             return (Resolve-Path -LiteralPath $ConfiguredPath).Path
         }
         $cmd = Get-Command $ConfiguredPath -ErrorAction SilentlyContinue
@@ -165,7 +178,7 @@ function Resolve-Tool([string]$Name, [string]$ConfiguredPath, [string[]]$WingetP
 
     # Fallback: scan WinGet Packages directory in case links haven't refreshed yet.
     $wingetRoot = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages"
-    if ((Test-Path -LiteralPath $wingetRoot) -and $WingetPackageGlobs.Count -gt 0) {
+    if ((Test-PathSafe $wingetRoot) -and $WingetPackageGlobs.Count -gt 0) {
         foreach ($glob in $WingetPackageGlobs) {
             $pkgs = Get-ChildItem -LiteralPath $wingetRoot -Directory -Filter $glob -ErrorAction SilentlyContinue
             foreach ($pkg in $pkgs) {
@@ -250,7 +263,7 @@ function Parse-SemVer([string]$Text) {
 function Test-MsvcToolchain {
     if (Get-Command "cl.exe" -ErrorAction SilentlyContinue) { return $true }
     $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-    if (Test-Path -LiteralPath $vswhere) {
+    if (Test-PathSafe $vswhere) {
         $res = Invoke-NativeCommand -FilePath $vswhere -Arguments @(
             "-latest", "-products", "*",
             "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
