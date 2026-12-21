@@ -130,9 +130,12 @@ async def frame_window(
     settings: Settings, video_id: str, source: Path, stream_index: int, start: int
 ) -> dict[str, list[float] | int]:
     path = settings.derived_dir / video_id / "timing.json"
-    signature = _signature(source, stream_index)
+    signature = await asyncio.to_thread(_signature, source, stream_index)
     packed = await asyncio.to_thread(_read_window, path, signature, start)
-    if packed is not None and _signature(source, stream_index) == signature:
+    if (
+        packed is not None
+        and await asyncio.to_thread(_signature, source, stream_index) == signature
+    ):
         return packed
     index = await timing_index(settings, video_id, source, stream_index)
     result = timing_window(index, start)
@@ -225,7 +228,7 @@ async def timing_index(
     keyframes_only: bool = False,
     handle: ProcessHandle | None = None,
 ) -> dict[str, list[float]]:
-    signature = _signature(source, stream_index)
+    signature = await asyncio.to_thread(_signature, source, stream_index)
     folder = settings.derived_dir / video_id
     # Jobs own cancellable/pausable subprocesses. Never block interactive reads
     # behind a paused job, or couple independent jobs' cancellation lifetimes.
@@ -235,7 +238,7 @@ async def timing_index(
     key = (asyncio.get_running_loop(), folder, signature, keyframes_only)
     lock = _locks.setdefault(key, asyncio.Lock())
     async with lock:
-        if _signature(source, stream_index) != signature:
+        if await asyncio.to_thread(_signature, source, stream_index) != signature:
             raise RuntimeError("视频文件已变化，请重新载入帧索引")
         return await _load(settings, folder, signature, keyframes_only, None)
 
@@ -248,7 +251,7 @@ async def _load(
     handle: ProcessHandle | None,
 ) -> Index:
     source, _, _, stream_index = signature
-    folder.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
     filename = folder / ("keyframes.json" if keyframes_only else "timing.json")
     for candidate in [folder / "timing.json", filename] if keyframes_only else [filename]:
         cached = await asyncio.to_thread(_cached, candidate, signature)

@@ -34,6 +34,7 @@ export default function CoverPanel({ video, currentTime, seek, getVideo }: Props
   const qc = useQueryClient()
   const [time, setTime] = useState(currentTime)
   const [busy, setBusy] = useState(false)
+  const [failedPoster, setFailedPoster] = useState<string | null>(null)
   const embed = useSubmitEdit(video.id)
 
   const done = (v: Video) => {
@@ -74,7 +75,14 @@ export default function CoverPanel({ video, currentTime, seek, getVideo }: Props
 
   return (
     <Stack>
-      {video.poster_url && <Image src={video.poster_url} radius="md" mah={220} fit="contain" bg="black" />}
+      {video.poster_url && (failedPoster === video.poster_url ? (
+        <Button variant="subtle" onClick={() => setFailedPoster(null)}>
+          {tr("封面加载失败，点击重试")}
+        </Button>
+      ) : (
+        <Image key={video.poster_url} src={video.poster_url} radius="md" mah={220} fit="contain"
+          bg="black" onError={() => setFailedPoster(video.poster_url)} />
+      ))}
       <Text size="sm" c="dimmed">
         {!video.poster_url ? tr("尚未设置封面") : video.cover_time != null ? tr("当前封面取自 {{v0}}", { v0: formatDuration(video.cover_time, true) })
           : video.media?.custom_cover ? tr("当前为上传的自定义封面")

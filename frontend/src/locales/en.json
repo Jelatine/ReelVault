@@ -399,6 +399,7 @@
   "导出数据库与配置": "Export database and configuration",
   "封面": "Cover",
   "封面会在视频库和播放器中显示。也可以把封面写入视频文件本身，这样下载后在其他播放器中也能看到（无损，不重新编码）。": "The cover appears in the library and player. You can also embed it in the video file so other players display it after download (lossless, without re-encoding).",
+  "封面加载失败，点击重试": "Cover failed to load. Click to retry",
   "封面已更新": "Cover updated",
   "封面预览展示布局，播放器仍播放原视频。画中画大小同时按画布宽高缩放；位置 0%/100% 对应剩余空间两端。": "The cover preview shows the layout; the player still plays the original video. Picture-in-picture size scales with both canvas dimensions. Positions 0% and 100% represent the ends of the remaining space.",
   "封面预览用于确认位置与比例；最终文字排版以 FFmpeg 输出为准。自定义位置 0% 到 100% 对应可用空间的两端。": "Use the cover preview to check placement and scale; FFmpeg determines the final text layout. Custom positions from 0% to 100% represent the ends of the available space.",

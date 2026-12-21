@@ -1,6 +1,6 @@
 import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import type { Video } from '../lib/types'
 import CoverPanel from './CoverPanel'
@@ -23,4 +23,12 @@ test('automatic and uploaded covers are described', () => {
   cleanup()
   show({ auto_cover_time: 3.25, custom_cover: true })
   expect(screen.getByText('当前为上传的自定义封面')).toBeDefined()
+})
+
+test('a failed poster can be retried without saving a cover', () => {
+  show({})
+  const image = screen.getByRole('img')
+  fireEvent.error(image)
+  fireEvent.click(screen.getByText('封面加载失败，点击重试'))
+  expect(screen.getByRole('img')).not.toBe(image)
 })

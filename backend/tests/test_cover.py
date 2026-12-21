@@ -129,3 +129,31 @@ def test_second_cover_write_does_not_block_requests(
     assert updated["cover_time"] == 2
     assert updated["poster_url"] != first["poster_url"]
     assert updated["stream_url"] == first["stream_url"]
+
+
+def test_stalled_poster_and_cover_setup_time_out(client, monkeypatch, samples):
+    from reelvault.api import videos
+
+    video = upload_ready(client, samples["a"])
+    endpoint = f"/api/videos/{video['id']}"
+    release = Event()
+    read = Path.read_bytes
+
+    def slow_read(path):
+        if path.name == derive.POSTER:
+            release.wait(5)
+        return read(path)
+
+    def slow_dir(*args):
+        release.wait(5)
+        return Path(".")
+
+    monkeypatch.setattr(videos, "_COVER_IO_TIMEOUT", 0.15)
+    monkeypatch.setattr(Path, "read_bytes", slow_read)
+    monkeypatch.setattr(videos, "derived_dir", slow_dir)
+    try:
+        assert client.get(f"{endpoint}/poster.jpg").status_code == 504
+        assert client.post(f"{endpoint}/cover", json={"time": 1}).status_code == 504
+        assert client.get(endpoint).json()["poster_url"] is None
+    finally:
+        release.set()

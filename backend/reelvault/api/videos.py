@@ -727,7 +727,7 @@ async def video_timing(
     if video.status != "ready":
         raise APIError(409, "请等待视频处理完成后载入帧索引", code="video_not_ready")
     try:
-        source = local_original(settings, video.file_path)
+        source = await run_in_threadpool(local_original, settings, video.file_path)
         stream = int((video.meta or {}).get("video_index", 0))
         if fields == "frames" and window_start is not None and not keyframes_only:
             return await frame_window(settings, video.id, source, stream, window_start)
@@ -925,7 +925,7 @@ async def frame(
 ) -> Response:
     """Full-resolution screenshot at time `t`."""
     video = await run_in_threadpool(_media_source, db, video_id)
-    src = local_original(settings, video.file_path)
+    src = await run_in_threadpool(local_original, settings, video.file_path)
     out = settings.tmp_dir / f"frame-{new_id()}.jpg"
     try:
         info = await probe(settings.ffprobe, str(src))
@@ -952,6 +952,7 @@ def _media_source(db: Session, video_id: str) -> Video:
     return video
 
 
+_COVER_IO_TIMEOUT = 10.0
 _cover_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
@@ -971,7 +972,11 @@ def _publish_cover(db: Session, source: Video, tmp: Path, time: float | None) ->
 
 @asynccontextmanager
 async def _cover_output(settings: Settings, video: Video) -> AsyncIterator[Path]:
-    directory = await run_in_threadpool(derived_dir, settings, video.id)
+    try:
+        async with asyncio.timeout(_COVER_IO_TIMEOUT):
+            directory = await asyncio.to_thread(derived_dir, settings, video.id)
+    except TimeoutError as exc:
+        raise APIError(504, "生成封面超时", code="cover_timeout") from exc
     tmp = directory / f".poster-{new_id()}.jpg"
     try:
         async with asyncio.timeout(60):
@@ -994,9 +999,10 @@ async def set_cover_from_time(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     video = await run_in_threadpool(_media_source, db, video_id)
-    src = await run_in_threadpool(local_original, settings, video.file_path)
     try:
         async with _cover_output(settings, video) as out:
+            async with asyncio.timeout(_COVER_IO_TIMEOUT):
+                src = await asyncio.to_thread(local_original, settings, video.file_path)
             # Reuse ingest data for single-frame extraction, including HDR and interlacing.
             meta = video.meta or {}
             if {
@@ -1088,14 +1094,24 @@ DERIVED_FILES = {
 
 
 @router.get("/videos/{video_id}/{name}")
-def derived_file(video_id: str, name: str, settings: Settings = Depends(get_settings)) -> Response:
+async def derived_file(
+    video_id: str, name: str, settings: Settings = Depends(get_settings)
+) -> Response:
     if name not in DERIVED_FILES or len(video_id) != 32 or not video_id.isalnum():
         raise APIError(status.HTTP_404_NOT_FOUND, code="derived_file_not_found")
     media_type, filename = DERIVED_FILES[name]
     path = settings.derived_dir / video_id / filename
-    if not path.exists():
-        raise APIError(status.HTTP_404_NOT_FOUND, "文件尚未生成", code="derived_file_pending")
     if filename == derive.POSTER:
-        # Close the file before sending to slow clients so Windows can replace it.
-        return Response(path.read_bytes(), media_type=media_type, headers=_cache_headers())
+        # Close before sending so Windows can replace the poster. A stalled read
+        # must not occupy the shared request worker pool.
+        try:
+            async with asyncio.timeout(_COVER_IO_TIMEOUT):
+                data = await asyncio.to_thread(path.read_bytes)
+        except TimeoutError as exc:
+            raise APIError(504, "读取封面超时", code="cover_timeout") from exc
+        except FileNotFoundError as exc:
+            raise APIError(404, "文件尚未生成", code="derived_file_pending") from exc
+        return Response(data, media_type=media_type, headers=_cache_headers())
+    if not await run_in_threadpool(path.exists):
+        raise APIError(status.HTTP_404_NOT_FOUND, "文件尚未生成", code="derived_file_pending")
     return FileResponse(path, media_type=media_type, headers=_cache_headers())
