@@ -11,7 +11,7 @@ path = "src/main.rs"
 [dependencies]
 argon2 = "0.5"
 axum = { version = "0.8", features = ["macros", "multipart"] }
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
 dotenvy = "0.15"
 fs2 = "0.4"
