@@ -365,8 +365,10 @@ function Install-UserRust([string]$DefaultHost) {
     } else {
         "https://win.rustup.rs/x86_64"
     }
-    $installer = Join-Path $env:TEMP ("rv-rustup-init-" + [guid]::NewGuid().ToString("n") + ".exe")
+    $tmpDir = Join-Path $env:TEMP ("rv-rustup-" + [guid]::NewGuid().ToString("n"))
+    $installer = Join-Path $tmpDir "rustup-init.exe"
     try {
+        New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
         Write-Host "  -> 正在下载 rustup-init.exe（$archUrl，普通用户免管理员）..." -ForegroundColor Yellow
         Download-File -Url $archUrl -OutFile $installer
 
@@ -374,7 +376,6 @@ function Install-UserRust([string]$DefaultHost) {
         $rustupArgs = @("-y", "--profile", "minimal")
         if ($DefaultHost) { $rustupArgs += @("--default-host", $DefaultHost) }
         $res = Invoke-NativeCommand -FilePath $installer -Arguments $rustupArgs -WorkingDirectory $Root
-        Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
         if ($res.ExitCode -ne 0) {
             Write-Warn "rustup-init.exe 退出码：$($res.ExitCode)"
             return $false
@@ -383,9 +384,10 @@ function Install-UserRust([string]$DefaultHost) {
         Refresh-ProcessPath
         return $true
     } catch {
-        Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
         Write-Warn "自动安装 Rust 失败：$($_.Exception.Message)"
         return $false
+    } finally {
+        Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
