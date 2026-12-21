@@ -1,15 +1,16 @@
 ﻿<#
 .SYNOPSIS
-  在 Windows 上一键检测环境、自动构建前端/Rust 后端并原生运行 ReelVault，
-  或注册为登录后自动启动的后台任务。尽量做到 git clone 后直接可用。
+  在 Windows 上一键检测环境、询问/自动安装缺失工具（支持普通用户免管理员权限）、
+  自动构建前端与 Rust 后端并原生运行 ReelVault，或注册为登录后自动启动的后台任务。
 
 .EXAMPLE
-  .\deploy\windows\start.cmd                                  # 检测/自动构建并前台运行
+  .\deploy\windows\start.cmd                                  # 检测 -> 缺失时询问安装 -> 自动构建 -> 启动
+  .\deploy\windows\start.cmd -AutoInstall                     # 缺失依赖时自动以普通用户权限安装（免确认）
   .\deploy\windows\start.cmd -DataDir D:\ReelVault            # 指定数据目录
   .\deploy\windows\start.cmd -Port 34124                      # 指定端口
   .\deploy\windows\start.cmd -LocalNoAuth                     # 仅本机回环免登录模式
   .\deploy\windows\start.cmd -Rebuild                         # 强制重新编译前端与后端
-  .\deploy\windows\start.cmd -CheckOnly                       # 仅执行环境/构建诊断，不启动服务
+  .\deploy\windows\start.cmd -CheckOnly                       # 仅执行环境/构建诊断，不安装也不启动
   .\deploy\windows\start.cmd -Install -DataDir D:\ReelVault   # 登录后自动在后台运行
   .\deploy\windows\start.cmd -Uninstall                       # 停止并删除后台任务
 
@@ -24,7 +25,8 @@ param(
     [switch]$Background,
     [switch]$Rebuild,
     [switch]$CheckOnly,
-    [switch]$LocalNoAuth
+    [switch]$LocalNoAuth,
+    [switch]$AutoInstall
 )
 
 $ErrorActionPreference = "Stop"
@@ -33,11 +35,15 @@ try {
     [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
     [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 } catch { }
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch { }
 
 $TaskName = "ReelVault"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $ServerDir = Join-Path $Root "server"
 $FrontendDir = Join-Path $Root "frontend"
+$ToolsDir = Join-Path $env:LOCALAPPDATA "ReelVault\tools"
 $DataDir = [System.IO.Path]::GetFullPath($DataDir)
 $Log = Join-Path $DataDir "reelvault.log"
 $MinRustVersion = [Version]"1.85.0"
@@ -63,6 +69,50 @@ function Write-Warn([string]$Message) {
     } else {
         Write-Host "  [提示] $Message" -ForegroundColor Yellow
     }
+}
+
+function Test-CanPrompt {
+    if ($Background -or $CheckOnly) { return $false }
+    if ($AutoInstall) { return $true }
+    try {
+        if (-not [Environment]::UserInteractive) { return $false }
+        if ([Console]::IsInputRedirected) { return $false }
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Confirm-Action([string]$Question) {
+    if ($AutoInstall) {
+        Write-Host "  -> [自动安装] $Question -> 是" -ForegroundColor Yellow
+        return $true
+    }
+    if (-not (Test-CanPrompt)) { return $false }
+    Write-Host ""
+    $ans = Read-Host "  $Question [Y/n]"
+    if ([string]::IsNullOrWhiteSpace($ans)) { return $true }
+    return ($ans.Trim() -match '^(y|yes|是)$')
+}
+
+function Select-Option([string]$Title, [string[]]$Options, [int]$DefaultIndex = 1) {
+    if ($AutoInstall) {
+        Write-Host "  -> [自动安装] $Title -> 选择 [$DefaultIndex]" -ForegroundColor Yellow
+        return $DefaultIndex
+    }
+    if (-not (Test-CanPrompt)) { return 0 }
+    Write-Host ""
+    Write-Host "  $Title" -ForegroundColor Yellow
+    for ($i = 0; $i -lt $Options.Count; $i++) {
+        Write-Host "    [$($i + 1)] $($Options[$i])"
+    }
+    $ans = Read-Host "  请输入序号 [默认 $DefaultIndex]"
+    if ([string]::IsNullOrWhiteSpace($ans)) { return $DefaultIndex }
+    $parsed = 0
+    if ([int]::TryParse($ans.Trim(), [ref]$parsed) -and $parsed -ge 1 -and $parsed -le $Options.Count) {
+        return $parsed
+    }
+    return 0
 }
 
 function Test-LaunchedFromExplorer {
@@ -106,7 +156,7 @@ function Fail([string]$Title, [string[]]$Details = @(), [string[]]$Actions = @()
 
     if ($Background) {
         try {
-            if (-not (Test-Path $DataDir)) { New-Item -ItemType Directory -Force -Path $DataDir | Out-Null }
+            if (-not (Test-PathSafe $DataDir)) { New-Item -ItemType Directory -Force -Path $DataDir | Out-Null }
             Add-Content -Encoding UTF8 -Path $Log -Value $text
         } catch { }
     }
@@ -126,6 +176,13 @@ function Test-PathSafe([string]$Path) {
     }
 }
 
+function Prepend-PathDir([string]$Dir) {
+    if (-not (Test-PathSafe $Dir)) { return }
+    $clean = (Resolve-Path -LiteralPath $Dir).Path
+    $parts = @($env:PATH -split ';' | Where-Object { $_ -and ($_ -ine $clean) })
+    $env:PATH = (@($clean) + $parts) -join ';'
+}
+
 function Refresh-ProcessPath {
     $segments = New-Object System.Collections.Generic.List[string]
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
@@ -141,6 +198,15 @@ function Refresh-ProcessPath {
         }
     }
 
+    # Portable user-space tools managed by this script take priority when present.
+    foreach ($portable in @(
+        (Join-Path $ToolsDir "node"),
+        (Join-Path $ToolsDir "mingw64\bin"),
+        (Join-Path $env:USERPROFILE ".cargo\bin")
+    )) {
+        & $addDir $portable $true
+    }
+
     foreach ($p in ($env:PATH -split ';')) { & $addDir $p $false }
     foreach ($scope in @("User", "Machine")) {
         try {
@@ -150,9 +216,7 @@ function Refresh-ProcessPath {
             }
         } catch { }
     }
-    # Common install locations if the user just installed tools via winget / rustup / installer.
     foreach ($extra in @(
-        (Join-Path $env:USERPROFILE ".cargo\bin"),
         (Join-Path $env:ProgramFiles "nodejs"),
         (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links"),
         (Join-Path $env:ProgramData "chocolatey\bin")
@@ -209,12 +273,145 @@ function Invoke-NativeCommand([string]$FilePath, [string[]]$Arguments, [string]$
     }
 }
 
+function Download-File([string]$Url, [string]$OutFile) {
+    $prevProgress = $ProgressPreference
+    $ProgressPreference = "SilentlyContinue"
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $OutFile
+    } finally {
+        $ProgressPreference = $prevProgress
+    }
+}
+
+function Install-WingetPackage([string]$PackageId, [string]$DisplayName, [string[]]$ExtraArgs = @()) {
+    $winget = Resolve-Tool -Name "winget" -ConfiguredPath ""
+    if (-not $winget) {
+        Write-Warn "未检测到 winget，无法自动安装 $DisplayName。"
+        return $false
+    }
+    Write-Host "  -> 正在通过 winget 安装 $DisplayName（$PackageId）..." -ForegroundColor Yellow
+    $args = @("install", "--id", $PackageId, "-e", "--accept-source-agreements", "--accept-package-agreements") + $ExtraArgs
+    $res = Invoke-NativeCommand -FilePath $winget -Arguments $args -WorkingDirectory $Root
+    Refresh-ProcessPath
+    return ($res.ExitCode -eq 0)
+}
+
+function Install-PortableNodeJs {
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -ieq "ARM64") { "arm64" } else { "x64" }
+    Write-Host "  -> 正在查询 Node.js LTS 便携版（win-$arch，无需管理员权限）..." -ForegroundColor Yellow
+    try {
+        $prevProgress = $ProgressPreference
+        $ProgressPreference = "SilentlyContinue"
+        try {
+            $indexJson = (Invoke-WebRequest -UseBasicParsing -Uri "https://nodejs.org/dist/index.json").Content
+        } finally {
+            $ProgressPreference = $prevProgress
+        }
+        $releases = $indexJson | ConvertFrom-Json
+        $chosen = $null
+        foreach ($rel in $releases) {
+            if ($rel.lts -and $rel.lts -ne $false) {
+                $ver = Parse-SemVer ([string]$rel.version)
+                if ($ver -and $ver -ge $MinNodeVersion) {
+                    $chosen = $rel
+                    break
+                }
+            }
+        }
+        if (-not $chosen) {
+            Write-Warn "未能在 nodejs.org 找到 >= v$MinNodeVersion 的 LTS 版本。"
+            return $false
+        }
+        $verTag = [string]$chosen.version
+        $zipName = "node-$verTag-win-$arch.zip"
+        $url = "https://nodejs.org/dist/$verTag/$zipName"
+        $tmpZip = Join-Path $env:TEMP ("rv-$zipName")
+        $tmpExtract = Join-Path $env:TEMP ("rv-node-extract-" + [guid]::NewGuid().ToString("n"))
+        $nodeDest = Join-Path $ToolsDir "node"
+
+        Write-Host "  -> 正在下载 $url ..." -ForegroundColor Yellow
+        Download-File -Url $url -OutFile $tmpZip
+
+        Write-Host "  -> 正在解压到 $nodeDest ..." -ForegroundColor Yellow
+        $prevProgress = $ProgressPreference
+        $ProgressPreference = "SilentlyContinue"
+        try {
+            Expand-Archive -LiteralPath $tmpZip -DestinationPath $tmpExtract -Force
+        } finally {
+            $ProgressPreference = $prevProgress
+        }
+
+        $extractedDir = Get-ChildItem -LiteralPath $tmpExtract -Directory | Select-Object -First 1
+        if (-not $extractedDir) { return $false }
+
+        New-Item -ItemType Directory -Force -Path $ToolsDir | Out-Null
+        if (Test-PathSafe $nodeDest) { Remove-Item -LiteralPath $nodeDest -Recurse -Force }
+        Move-Item -LiteralPath $extractedDir.FullName -Destination $nodeDest
+        Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $tmpExtract -Recurse -Force -ErrorAction SilentlyContinue
+
+        Prepend-PathDir $nodeDest
+        Write-Ok "便携版 Node.js $verTag 安装完成：$nodeDest"
+        return (Test-PathSafe (Join-Path $nodeDest "node.exe"))
+    } catch {
+        Write-Warn "自动安装便携版 Node.js 失败：$($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Install-UserRust([string]$DefaultHost) {
+    $archUrl = if ($env:PROCESSOR_ARCHITECTURE -ieq "ARM64" -and $DefaultHost -match 'aarch64') {
+        "https://win.rustup.rs/aarch64"
+    } else {
+        "https://win.rustup.rs/x86_64"
+    }
+    $installer = Join-Path $env:TEMP ("rv-rustup-init-" + [guid]::NewGuid().ToString("n") + ".exe")
+    try {
+        Write-Host "  -> 正在下载 rustup-init.exe（$archUrl，普通用户免管理员）..." -ForegroundColor Yellow
+        Download-File -Url $archUrl -OutFile $installer
+
+        Write-Host "  -> 正在安装 Rust 工具链（host: $DefaultHost，约需 1-2 分钟）..." -ForegroundColor Yellow
+        $rustupArgs = @("-y", "--profile", "minimal")
+        if ($DefaultHost) { $rustupArgs += @("--default-host", $DefaultHost) }
+        $res = Invoke-NativeCommand -FilePath $installer -Arguments $rustupArgs -WorkingDirectory $Root
+        Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
+        if ($res.ExitCode -ne 0) {
+            Write-Warn "rustup-init.exe 退出码：$($res.ExitCode)"
+            return $false
+        }
+        Prepend-PathDir (Join-Path $env:USERPROFILE ".cargo\bin")
+        Refresh-ProcessPath
+        return $true
+    } catch {
+        Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
+        Write-Warn "自动安装 Rust 失败：$($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Ensure-PortableMinGW {
+    $gcc = Resolve-Tool -Name "gcc" -ConfiguredPath $env:REELVAULT_GCC -WingetPackageGlobs @("BrechtSanders.WinLibs.POSIX.MSVCRT*", "BrechtSanders.WinLibs*")
+    if ($gcc) {
+        Prepend-PathDir (Split-Path -Parent $gcc)
+        return $gcc
+    }
+    if (Install-WingetPackage -PackageId "BrechtSanders.WinLibs.POSIX.MSVCRT" -DisplayName "便携版 MinGW-w64 (WinLibs MSVCRT，免管理员)") {
+        $gcc = Resolve-Tool -Name "gcc" -ConfiguredPath "" -WingetPackageGlobs @("BrechtSanders.WinLibs.POSIX.MSVCRT*", "BrechtSanders.WinLibs*")
+        if ($gcc) {
+            Prepend-PathDir (Split-Path -Parent $gcc)
+            Write-Ok "MinGW-w64 (gcc) 就绪：$gcc"
+            return $gcc
+        }
+    }
+    return $null
+}
+
 function Get-FilesDigest([string]$BaseDir, [string[]]$Files) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
         $utf8 = New-Object System.Text.UTF8Encoding $false
         $basePrefix = $BaseDir.TrimEnd('\', '/') + '\'
-        $sorted = $Files | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique
+        $sorted = $Files | Where-Object { Test-PathSafe $_ } | Sort-Object -Unique
         foreach ($file in $sorted) {
             $full = (Resolve-Path -LiteralPath $file).Path
             $rel = if ($full.StartsWith($basePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -240,13 +437,13 @@ function Get-FilesDigest([string]$BaseDir, [string[]]$Files) {
 }
 
 function Read-Stamp([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path)) { return "" }
+    if (-not (Test-PathSafe $Path)) { return "" }
     try { return (Get-Content -LiteralPath $Path -Raw -ErrorAction SilentlyContinue).Trim() } catch { return "" }
 }
 
 function Write-Stamp([string]$Path, [string]$Value) {
     $dir = Split-Path -Parent $Path
-    if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+    if ($dir -and -not (Test-PathSafe $dir)) {
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
     }
     $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -272,7 +469,6 @@ function Test-MsvcToolchain {
         if ($res.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($res.Output)) {
             return $true
         }
-        # Also allow ARM64 VC tools on Windows-on-ARM machines.
         $resArm = Invoke-NativeCommand -FilePath $vswhere -Arguments @(
             "-latest", "-products", "*",
             "-requires", "Microsoft.VisualStudio.Component.VC.Tools.ARM64",
@@ -341,9 +537,9 @@ try {
 }
 
 $EnvFile = Join-Path $DataDir "reelvault.env"
-if (Test-Path -LiteralPath $EnvFile) {
-    foreach ($line in Get-Content -Encoding UTF8 -LiteralPath $EnvFile) {
-        $trimmed = $line.Trim()
+if (Test-PathSafe $EnvFile) {
+    foreach ($line in @(Get-Content -Encoding UTF8 -LiteralPath $EnvFile)) {
+        $trimmed = ([string]$line).Trim()
         if ($trimmed -and -not $trimmed.StartsWith("#") -and $trimmed.Contains("=")) {
             $name, $value = $trimmed.Split("=", 2)
             $key = $name.Trim()
@@ -363,10 +559,10 @@ if ($LocalNoAuth) {
     $env:REELVAULT_LOCAL_NO_AUTH = "true"
 }
 
-$HasRootReleaseBin = Test-Path -LiteralPath (Join-Path $Root "reelvault.exe")
-$HasRootReleaseStatic = Test-Path -LiteralPath (Join-Path $Root "static\index.html")
-$HasServerSource = Test-Path -LiteralPath (Join-Path $ServerDir "Cargo.toml")
-$HasFrontendSource = Test-Path -LiteralPath (Join-Path $FrontendDir "package.json")
+$HasRootReleaseBin = Test-PathSafe (Join-Path $Root "reelvault.exe")
+$HasRootReleaseStatic = Test-PathSafe (Join-Path $Root "static\index.html")
+$HasServerSource = Test-PathSafe (Join-Path $ServerDir "Cargo.toml")
+$HasFrontendSource = Test-PathSafe (Join-Path $FrontendDir "package.json")
 
 if ($HasRootReleaseBin -and $HasRootReleaseStatic) {
     Write-Ok "检测到模式：预编译发布包"
@@ -384,10 +580,21 @@ if ($HasRootReleaseBin -and $HasRootReleaseStatic) {
 
 Write-Step "2/5" "检查 FFmpeg 与 ffprobe..."
 $ResolvedFfmpeg = @{}
+$triedAutoFfmpeg = $false
 foreach ($tool in @("ffmpeg", "ffprobe")) {
     $envName = "REELVAULT_$($tool.ToUpper())"
     $configured = [Environment]::GetEnvironmentVariable($envName)
     $exePath = Resolve-Tool -Name $tool -ConfiguredPath $configured -WingetPackageGlobs @("Gyan.FFmpeg*", "BtbN.FFmpeg*")
+
+    if (-not $exePath -and [string]::IsNullOrWhiteSpace($configured) -and -not $triedAutoFfmpeg) {
+        $triedAutoFfmpeg = $true
+        if (Confirm-Action "未检测到 $tool，是否立即以普通用户权限自动安装 FFmpeg（winget: Gyan.FFmpeg，免管理员）？") {
+            if (Install-WingetPackage -PackageId "Gyan.FFmpeg" -DisplayName "FFmpeg") {
+                $exePath = Resolve-Tool -Name $tool -ConfiguredPath "" -WingetPackageGlobs @("Gyan.FFmpeg*", "BtbN.FFmpeg*")
+            }
+        }
+    }
+
     if (-not $exePath) {
         if (-not [string]::IsNullOrWhiteSpace($configured)) {
             Fail "配置的 $envName 无法找到：$configured" @(
@@ -400,8 +607,8 @@ foreach ($tool in @("ffmpeg", "ffprobe")) {
         Fail "未找到必需组件：$tool" @(
             "ReelVault 依赖 FFmpeg 与 ffprobe 完成视频探测、缩略图生成和剪辑转码。"
         ) @(
-            "在 PowerShell 中安装：winget install --id Gyan.FFmpeg -e",
-            "或在 https://www.gyan.dev/ffmpeg/builds/ 下载后将 bin 目录加入系统 PATH",
+            "以普通用户安装：winget install --id Gyan.FFmpeg -e",
+            "或在 https://www.gyan.dev/ffmpeg/builds/ 下载便携 zip 后将 bin 目录加入用户 PATH",
             "也可在 $EnvFile 中手动指定：$envName=C:\path\to\$tool.exe",
             "安装完成后重新运行 .\deploy\windows\start.cmd"
         )
@@ -428,7 +635,7 @@ foreach ($tool in @("ffmpeg", "ffprobe")) {
 $FontCandidates = @(
     (Join-Path $Root "resources\fonts\NotoSansCJKsc-Regular.otf"),
     (Join-Path $ServerDir "resources\fonts\NotoSansCJKsc-Regular.otf")
-) | Where-Object { Test-Path -LiteralPath $_ }
+) | Where-Object { Test-PathSafe $_ }
 if (-not $FontCandidates) {
     Write-Warn "未找到内置中文字体 NotoSansCJKsc-Regular.otf，文字水印功能可能受影响（若使用 git clone 请确认未跳过大文件）。"
 }
@@ -448,11 +655,11 @@ if ($HasRootReleaseStatic -and -not $Rebuild) {
     $feFiles = New-Object System.Collections.Generic.List[string]
     foreach ($name in @("package.json", "package-lock.json", "index.html", "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json", "vite.config.ts", "vite.config.mts")) {
         $p = Join-Path $FrontendDir $name
-        if (Test-Path -LiteralPath $p) { $feFiles.Add($p) }
+        if (Test-PathSafe $p) { $feFiles.Add($p) }
     }
     foreach ($sub in @("src", "public")) {
         $subDir = Join-Path $FrontendDir $sub
-        if (Test-Path -LiteralPath $subDir) {
+        if (Test-PathSafe $subDir) {
             Get-ChildItem -LiteralPath $subDir -Recurse -File -ErrorAction SilentlyContinue |
                 Where-Object { $_.Name -notmatch '\.test\.[tj]sx?$' } |
                 ForEach-Object { $feFiles.Add($_.FullName) }
@@ -461,26 +668,52 @@ if ($HasRootReleaseStatic -and -not $Rebuild) {
     $feHash = Get-FilesDigest -BaseDir $FrontendDir -Files $feFiles.ToArray()
     $installedFeHash = Read-Stamp $FrontendStampFile
 
-    $needFrontendBuild = $Rebuild -or (-not (Test-Path -LiteralPath $DistIndex)) -or (($installedFeHash -ne $feHash) -and (-not $Background))
+    $needFrontendBuild = $Rebuild -or (-not (Test-PathSafe $DistIndex)) -or (($installedFeHash -ne $feHash) -and (-not $Background))
 
     if (-not $needFrontendBuild) {
         $StaticDir = $DistDir
         Write-Ok "前端已是最新：$DistDir"
     } else {
         if ($CheckOnly) {
-            Write-Warn "前端需要构建（$(if (-not (Test-Path -LiteralPath $DistIndex)) { '尚未构建 frontend\dist' } else { '检测到前端源码有更新' })）"
+            Write-Warn "前端需要构建（$(if (-not (Test-PathSafe $DistIndex)) { '尚未构建 frontend\dist' } else { '检测到前端源码有更新' })）"
         }
 
         $nodeExe = Resolve-Tool -Name "node" -ConfiguredPath $env:REELVAULT_NODE
         $npmCmd = Resolve-Tool -Name "npm.cmd" -ConfiguredPath $env:REELVAULT_NPM
         if (-not $npmCmd) { $npmCmd = Resolve-Tool -Name "npm" -ConfiguredPath $env:REELVAULT_NPM }
+
+        $needPortableNode = (-not $nodeExe -or -not $npmCmd)
+        $currentNodeVer = $null
+        if (-not $needPortableNode) {
+            $nodeVerRes = Invoke-NativeCommand -FilePath $nodeExe -Arguments @("-v") -WorkingDirectory $FrontendDir -CaptureOutput
+            $currentNodeVer = Parse-SemVer $nodeVerRes.Output
+            if ($currentNodeVer -and $currentNodeVer -lt $MinNodeVersion) {
+                $needPortableNode = $true
+            }
+        }
+
+        if ($needPortableNode) {
+            $reasonMsg = if (-not $nodeExe -or -not $npmCmd) {
+                "未检测到 Node.js / npm"
+            } else {
+                "当前 Node.js 版本为 v$currentNodeVer（需要 >= v$MinNodeVersion）"
+            }
+            if (Confirm-Action "$reasonMsg，是否立即以普通用户权限下载便携版 Node.js LTS 到 $ToolsDir\node（免管理员、不影响系统环境）？") {
+                if (Install-PortableNodeJs) {
+                    $nodeExe = Resolve-Tool -Name "node" -ConfiguredPath $env:REELVAULT_NODE
+                    $npmCmd = Resolve-Tool -Name "npm.cmd" -ConfiguredPath $env:REELVAULT_NPM
+                    if (-not $npmCmd) { $npmCmd = Resolve-Tool -Name "npm" -ConfiguredPath $env:REELVAULT_NPM }
+                }
+            }
+        }
+
         if (-not $nodeExe -or -not $npmCmd) {
             Fail "前端需要构建，但未找到 Node.js / npm" @(
-                "未检测到预编译的 frontend\dist\index.html（或前端源码已更新），需要 Node.js ($MinNodeVersion+) 执行构建。"
+                "未检测到预编译的 frontend\dist\index.html（或前端源码已更新），需要 Node.js (v$MinNodeVersion+) 执行构建。"
             ) @(
-                "在 PowerShell 中安装 Node.js LTS：winget install --id OpenJS.NodeJS.LTS -e",
-                "或前往 https://nodejs.org/ 下载安装 LTS 版本后重新运行本脚本",
-                "如果你不想安装 Node.js，可改用已预编译好的 Release 发布包（含 static\index.html）"
+                "重新运行并选择自动安装便携版 Node.js（免管理员），或直接执行：.\deploy\windows\start.cmd -AutoInstall",
+                "或手动从 https://nodejs.org/ 下载 Windows zip 便携版解压并加入用户 PATH",
+                "若不想安装 Node.js，可改用已预编译好的 Release 发布包（含 static\index.html）"
             )
         }
 
@@ -490,8 +723,8 @@ if ($HasRootReleaseStatic -and -not $Rebuild) {
             Fail "Node.js 版本过低：v$nodeVer（需要 >= v$MinNodeVersion）" @(
                 "当前前端使用 Vite 8 / React 19，旧版 Node.js 无法完成构建。"
             ) @(
-                "升级 Node.js LTS：winget upgrade --id OpenJS.NodeJS.LTS -e（或到 https://nodejs.org/ 下载最新 LTS）",
-                "升级完成后重新运行 .\deploy\windows\start.cmd"
+                "重新运行并在提示时选择下载便携版 Node.js LTS（普通用户免管理员）",
+                "或前往 https://nodejs.org/ 升级 Node.js LTS 后重新运行 .\deploy\windows\start.cmd"
             )
         }
         Write-Ok "Node.js 就绪：$(($nodeVerRes.Output).Trim())"
@@ -500,12 +733,12 @@ if ($HasRootReleaseStatic -and -not $Rebuild) {
             $nodeModulesDir = Join-Path $FrontendDir "node_modules"
             $lockFile = Join-Path $FrontendDir "package-lock.json"
             $lockStampFile = Join-Path $nodeModulesDir ".reelvault-lock.sha256"
-            $lockHash = if (Test-Path -LiteralPath $lockFile) { Get-FilesDigest -BaseDir $FrontendDir -Files @($lockFile) } else { "" }
+            $lockHash = if (Test-PathSafe $lockFile) { Get-FilesDigest -BaseDir $FrontendDir -Files @($lockFile) } else { "" }
             $installedLockHash = Read-Stamp $lockStampFile
 
-            if (-not (Test-Path -LiteralPath $nodeModulesDir) -or ($lockHash -and $installedLockHash -ne $lockHash)) {
+            if (-not (Test-PathSafe $nodeModulesDir) -or ($lockHash -and $installedLockHash -ne $lockHash)) {
                 Write-Host "  -> 正在安装前端依赖（npm ci，首次约需 30-60 秒）..." -ForegroundColor Yellow
-                $npmArgs = if (Test-Path -LiteralPath $lockFile) { @("ci", "--no-audit", "--no-fund") } else { @("install", "--no-audit", "--no-fund") }
+                $npmArgs = if (Test-PathSafe $lockFile) { @("ci", "--no-audit", "--no-fund") } else { @("install", "--no-audit", "--no-fund") }
                 $res = Invoke-NativeCommand -FilePath $npmCmd -Arguments $npmArgs -WorkingDirectory $FrontendDir
                 if ($res.ExitCode -ne 0) {
                     Fail "前端依赖安装失败（npm $($npmArgs[0]) 退出码 $($res.ExitCode)）" @(
@@ -521,7 +754,7 @@ if ($HasRootReleaseStatic -and -not $Rebuild) {
 
             Write-Host "  -> 正在构建前端（npm run build）..." -ForegroundColor Yellow
             $buildRes = Invoke-NativeCommand -FilePath $npmCmd -Arguments @("run", "build") -WorkingDirectory $FrontendDir
-            if ($buildRes.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $DistIndex)) {
+            if ($buildRes.ExitCode -ne 0 -or -not (Test-PathSafe $DistIndex)) {
                 Fail "前端构建失败（npm run build 退出码 $($buildRes.ExitCode)）" @(
                     "未能生成 frontend\dist\index.html。"
                 ) @(
@@ -558,40 +791,84 @@ if ($HasRootReleaseBin -and -not $Rebuild) {
     $rsFiles = New-Object System.Collections.Generic.List[string]
     foreach ($name in @("Cargo.toml", "Cargo.lock")) {
         $p = Join-Path $ServerDir $name
-        if (Test-Path -LiteralPath $p) { $rsFiles.Add($p) }
+        if (Test-PathSafe $p) { $rsFiles.Add($p) }
     }
     $srcDir = Join-Path $ServerDir "src"
-    if (Test-Path -LiteralPath $srcDir) {
+    if (Test-PathSafe $srcDir) {
         Get-ChildItem -LiteralPath $srcDir -Recurse -File -Filter "*.rs" -ErrorAction SilentlyContinue |
             ForEach-Object { $rsFiles.Add($_.FullName) }
     }
     $rsHash = Get-FilesDigest -BaseDir $ServerDir -Files $rsFiles.ToArray()
     $installedRsHash = Read-Stamp $BackendStampFile
 
-    $needBackendBuild = $Rebuild -or (-not (Test-Path -LiteralPath $ReleaseBin)) -or (($installedRsHash -ne $rsHash) -and (-not $Background))
+    $needBackendBuild = $Rebuild -or (-not (Test-PathSafe $ReleaseBin)) -or (($installedRsHash -ne $rsHash) -and (-not $Background))
 
     if (-not $needBackendBuild) {
         $Binary = $ReleaseBin
         Write-Ok "后端二进制已是最新：$ReleaseBin"
     } else {
         if ($CheckOnly) {
-            Write-Warn "Rust 后端需要编译（$(if (-not (Test-Path -LiteralPath $ReleaseBin)) { '尚未编译 reelvault.exe' } else { '检测到 server 源码有更新' })）"
+            Write-Warn "Rust 后端需要编译（$(if (-not (Test-PathSafe $ReleaseBin)) { '尚未编译 reelvault.exe' } else { '检测到 server 源码有更新' })）"
         }
 
         $cargoExe = Resolve-Tool -Name "cargo" -ConfiguredPath $env:REELVAULT_CARGO
         $rustcExe = Resolve-Tool -Name "rustc" -ConfiguredPath $env:REELVAULT_RUSTC
+
+        if (-not $cargoExe -or -not $rustcExe) {
+            $hasMsvc = Test-MsvcToolchain
+            if ($hasMsvc) {
+                if (Confirm-Action "未检测到 Rust，但本机已有 Visual Studio C++，是否立即以普通用户权限安装 Rust（无需管理员）？") {
+                    $defaultHost = if ($env:PROCESSOR_ARCHITECTURE -ieq "ARM64") { "aarch64-pc-windows-msvc" } else { "x86_64-pc-windows-msvc" }
+                    if (Install-UserRust -DefaultHost $defaultHost) {
+                        $cargoExe = Resolve-Tool -Name "cargo" -ConfiguredPath $env:REELVAULT_CARGO
+                        $rustcExe = Resolve-Tool -Name "rustc" -ConfiguredPath $env:REELVAULT_RUSTC
+                    }
+                }
+            } else {
+                $choice = Select-Option "未检测到 Rust 与 Visual Studio C++，请选择安装方式：" @(
+                    "【推荐・普通用户免管理员】自动安装 Rust (x86_64-pc-windows-gnu) + 便携 MinGW-w64 (WinLibs)",
+                    "仅安装默认 Rust MSVC 工具链（之后自行用管理员权限安装 Visual Studio Build Tools）",
+                    "暂不安装并退出"
+                ) 1
+                if ($choice -eq 1) {
+                    if (Install-UserRust -DefaultHost "x86_64-pc-windows-gnu") {
+                        Ensure-PortableMinGW | Out-Null
+                        $cargoExe = Resolve-Tool -Name "cargo" -ConfiguredPath $env:REELVAULT_CARGO
+                        $rustcExe = Resolve-Tool -Name "rustc" -ConfiguredPath $env:REELVAULT_RUSTC
+                    }
+                } elseif ($choice -eq 2) {
+                    if (Install-UserRust -DefaultHost "") {
+                        $cargoExe = Resolve-Tool -Name "cargo" -ConfiguredPath $env:REELVAULT_CARGO
+                        $rustcExe = Resolve-Tool -Name "rustc" -ConfiguredPath $env:REELVAULT_RUSTC
+                    }
+                }
+            }
+        }
+
         if (-not $cargoExe -or -not $rustcExe) {
             Fail "后端需要编译，但未找到 Rust 工具链（cargo / rustc）" @(
                 "未找到预编译的 reelvault.exe（或源码已更新），需要 Rust >= $MinRustVersion 编译单文件后端。"
             ) @(
-                "安装 Rust：winget install --id Rustlang.Rustup -e（或访问 https://rustup.rs 下载 rustup-init.exe）",
-                "安装 Visual Studio Build Tools（勾选「使用 C++ 的桌面开发」）：winget install --id Microsoft.VisualStudio.2022.BuildTools -e --interactive",
-                "安装完成后重新打开终端并再次运行 .\deploy\windows\start.cmd"
+                "【免管理员推荐】运行 .\deploy\windows\start.cmd -AutoInstall 自动安装 Rust GNU + 便携 MinGW-w64",
+                "或手动安装 Rust（普通用户即可）：winget install --id Rustlang.Rustup -e（或访问 https://rustup.rs）",
+                "无管理员权限时建议安装 GNU 工具链：rustup-init.exe -y --default-host x86_64-pc-windows-gnu，并执行 winget install --id BrechtSanders.WinLibs.POSIX.MSVCRT -e",
+                "若有管理员权限且使用 MSVC，可安装 Visual Studio Build Tools（勾选「使用 C++ 的桌面开发」）"
             )
         }
 
         $rustcVerRes = Invoke-NativeCommand -FilePath $rustcExe -Arguments @("--version") -WorkingDirectory $ServerDir -CaptureOutput
         $rustcVer = Parse-SemVer $rustcVerRes.Output
+        if ($rustcVer -and $rustcVer -lt $MinRustVersion) {
+            $rustupExe = Resolve-Tool -Name "rustup" -ConfiguredPath ""
+            if ($rustupExe -and (Confirm-Action "当前 Rust 版本为 $rustcVer（需要 >= $MinRustVersion），是否立即执行 rustup update stable 升级（普通用户免管理员）？")) {
+                Write-Host "  -> 正在升级 Rust 工具链（rustup update stable）..." -ForegroundColor Yellow
+                $upd = Invoke-NativeCommand -FilePath $rustupExe -Arguments @("update", "stable") -WorkingDirectory $ServerDir
+                if ($upd.ExitCode -eq 0) {
+                    $rustcVerRes = Invoke-NativeCommand -FilePath $rustcExe -Arguments @("--version") -WorkingDirectory $ServerDir -CaptureOutput
+                    $rustcVer = Parse-SemVer $rustcVerRes.Output
+                }
+            }
+        }
         if ($rustcVer -and $rustcVer -lt $MinRustVersion) {
             Fail "Rust 版本过低：$rustcVer（需要 >= $MinRustVersion）" @(
                 "server\Cargo.toml 使用 Rust 2024 edition，要求 rustc >= $MinRustVersion。"
@@ -602,19 +879,63 @@ if ($HasRootReleaseBin -and -not $Rebuild) {
         }
         Write-Ok "Rust 工具链就绪：$(($rustcVerRes.Output).Trim())"
 
-        # Check active host target; MSVC target requires Visual Studio C++ Build Tools (cl.exe / link.exe) for bundled SQLite.
+        # Check C/C++ compiler matching the active Rust host target (required for bundled libsqlite3-sys + linking).
         $hostInfo = Invoke-NativeCommand -FilePath $rustcExe -Arguments @("-vV") -WorkingDirectory $ServerDir -CaptureOutput
         $isMsvcTarget = ($hostInfo.Output -match 'host:\s*\S+msvc')
+        $isGnuTarget = ($hostInfo.Output -match 'host:\s*\S+gnu')
+
         if ($isMsvcTarget -and -not (Test-MsvcToolchain)) {
-            Fail "未检测到 Visual Studio C++ 生成工具（MSVC / Windows SDK）" @(
-                "当前 Rust 目标为 Windows MSVC，编译内置 SQLite（libsqlite3-sys）与链接二进制需要 cl.exe / link.exe 与 Windows SDK。"
-            ) @(
-                "运行安装：winget install --id Microsoft.VisualStudio.2022.BuildTools -e --interactive",
-                "在 Visual Studio Installer 中勾选「使用 C++ 的桌面开发」（确保包含 MSVC v143 与 Windows SDK）",
-                "安装完成后重新运行 .\deploy\windows\start.cmd"
-            )
+            $rustupExe = Resolve-Tool -Name "rustup" -ConfiguredPath ""
+            $choice = Select-Option "当前 Rust 使用 MSVC 目标，但未检测到 Visual Studio C++ 生成工具（需要管理员权限安装）：" @(
+                "【推荐・普通用户免管理员】切换到 Rust GNU 工具链（x86_64-pc-windows-gnu）并自动安装便携 MinGW-w64",
+                "尝试通过 winget 启动 Visual Studio 2022 Build Tools 安装器（需要管理员 UAC 权限）",
+                "暂不处理并退出"
+            ) 1
+            if ($choice -eq 1 -and $rustupExe) {
+                Write-Host "  -> 正在安装并切换到 stable-x86_64-pc-windows-gnu（普通用户免管理员）..." -ForegroundColor Yellow
+                $instRes = Invoke-NativeCommand -FilePath $rustupExe -Arguments @("toolchain", "install", "stable-x86_64-pc-windows-gnu", "--profile", "minimal") -WorkingDirectory $ServerDir
+                if ($instRes.ExitCode -eq 0) {
+                    $defRes = Invoke-NativeCommand -FilePath $rustupExe -Arguments @("default", "stable-x86_64-pc-windows-gnu") -WorkingDirectory $ServerDir
+                    if ($defRes.ExitCode -eq 0) {
+                        $isMsvcTarget = $false
+                        $isGnuTarget = $true
+                        Write-Ok "已切换到免管理员 Rust GNU 工具链：stable-x86_64-pc-windows-gnu"
+                    }
+                }
+            } elseif ($choice -eq 2) {
+                Install-WingetPackage -PackageId "Microsoft.VisualStudio.2022.BuildTools" -DisplayName "Visual Studio 2022 Build Tools" -ExtraArgs @("--interactive") | Out-Null
+            }
+
+            if ($isMsvcTarget -and -not (Test-MsvcToolchain)) {
+                Fail "未检测到 Visual Studio C++ 生成工具（MSVC / Windows SDK）" @(
+                    "当前 Rust 目标为 Windows MSVC，编译内置 SQLite（libsqlite3-sys）与链接二进制需要 cl.exe / link.exe 与 Windows SDK。"
+                ) @(
+                    "【免管理员推荐】切换为 GNU 工具链：rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal && rustup default stable-x86_64-pc-windows-gnu，并执行 winget install --id BrechtSanders.WinLibs.POSIX.MSVCRT -e",
+                    "或（需管理员权限）安装：winget install --id Microsoft.VisualStudio.2022.BuildTools -e --interactive，勾选「使用 C++ 的桌面开发」",
+                    "完成后重新运行 .\deploy\windows\start.cmd"
+                )
+            }
         }
         if ($isMsvcTarget) { Write-Ok "检测到 Visual Studio C++ (MSVC) 编译工具" }
+
+        if ($isGnuTarget) {
+            $gccExe = Resolve-Tool -Name "gcc" -ConfiguredPath $env:REELVAULT_GCC -WingetPackageGlobs @("BrechtSanders.WinLibs.POSIX.MSVCRT*", "BrechtSanders.WinLibs*")
+            if ($gccExe) {
+                Prepend-PathDir (Split-Path -Parent $gccExe)
+            } elseif (Confirm-Action "当前 Rust 使用 GNU 工具链，编译内置 SQLite 需要 gcc（MinGW-w64），是否立即以普通用户权限自动安装便携 WinLibs（免管理员）？") {
+                $gccExe = Ensure-PortableMinGW
+            }
+            if (-not $gccExe) {
+                Fail "未找到 MinGW-w64 编译器（gcc.exe）" @(
+                    "当前 Rust 使用 GNU 工具链，编译内置 SQLite（libsqlite3-sys）需要 gcc.exe。"
+                ) @(
+                    "普通用户免管理员安装：winget install --id BrechtSanders.WinLibs.POSIX.MSVCRT -e",
+                    "或从 https://winlibs.com/ 下载 MSVCRT POSIX 便携版 zip 解压到 $ToolsDir\mingw64",
+                    "完成后重新运行 .\deploy\windows\start.cmd"
+                )
+            }
+            Write-Ok "检测到 MinGW-w64 (gcc)：$gccExe"
+        }
 
         if (-not $CheckOnly) {
             # If reelvault.exe is currently running from target\release, linking would fail with Access Denied.
@@ -634,16 +955,17 @@ if ($HasRootReleaseBin -and -not $Rebuild) {
 
             Write-Host "  -> 正在编译 Rust 后端（cargo build --release，首次编译含 SQLite 约需 1-4 分钟）..." -ForegroundColor Yellow
             $cargoArgs = @("build", "--release")
-            if (Test-Path -LiteralPath (Join-Path $ServerDir "Cargo.lock")) { $cargoArgs += "--locked" }
+            if (Test-PathSafe (Join-Path $ServerDir "Cargo.lock")) { $cargoArgs += "--locked" }
             $cargoRes = Invoke-NativeCommand -FilePath $cargoExe -Arguments $cargoArgs -WorkingDirectory $ServerDir
-            if ($cargoRes.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $ReleaseBin)) {
+            if ($cargoRes.ExitCode -ne 0 -or -not (Test-PathSafe $ReleaseBin)) {
                 Fail "Rust 后端编译失败（cargo build --release 退出码 $($cargoRes.ExitCode)）" @(
-                    "请查看上方 cargo / rustc / link.exe 输出的具体错误。"
+                    "请查看上方 cargo / rustc / linker 输出的具体错误。"
                 ) @(
                     "若是 crates.io 下载超时/失败，请检查网络或代理，或在 %USERPROFILE%\.cargo\config.toml 配置镜像源",
-                    "若是 link.exe / cl.exe / kernel32.lib 报错，请安装或修复 Visual Studio Build Tools 的「使用 C++ 的桌面开发」与 Windows SDK",
+                    "若是 link.exe / cl.exe / kernel32.lib 报错，可运行本脚本选择免管理员的 GNU 工具链，或修复 Visual Studio C++ 生成工具",
+                    "若是 gcc.exe 找不到，请安装便携 MinGW-w64：winget install --id BrechtSanders.WinLibs.POSIX.MSVCRT -e",
                     "若是 edition2024 报错，请执行 rustup update stable 升级到 Rust $MinRustVersion+",
-                    "若提示 Access is denied / 拒绝访问，请确认没有旧的 reelvault.exe 在后台运行，并将目录加入 Windows Defender 排除项"
+                    "若提示 Access is denied / 拒绝访问，请确认没有旧的 reelvault.exe 在后台运行，并将目录加入安全软件白名单"
                 )
             }
             Write-Stamp $BackendStampFile $rsHash
@@ -687,7 +1009,7 @@ if ($Install) {
     # Persist resolved ffmpeg/ffprobe paths in reelvault.env if not already present,
     # because Windows Scheduled Tasks do not inherit temporary terminal PATH changes.
     $envLines = New-Object System.Collections.Generic.List[string]
-    if (Test-Path -LiteralPath $EnvFile) {
+    if (Test-PathSafe $EnvFile) {
         foreach ($existingLine in @(Get-Content -Encoding UTF8 -LiteralPath $EnvFile)) {
             $envLines.Add([string]$existingLine)
         }
@@ -734,7 +1056,7 @@ if ($Install) {
     if (-not $healthy) {
         $tail = @()
         foreach ($logCandidate in @($Log, "$Log.out")) {
-            if (Test-Path -LiteralPath $logCandidate) {
+            if (Test-PathSafe $logCandidate) {
                 $tail += @(Get-Content -LiteralPath $logCandidate -Tail 15 -ErrorAction SilentlyContinue)
             }
         }
@@ -762,7 +1084,7 @@ $env:REELVAULT_PORT = "$Port"
 
 while ($true) {
     if ($Background) {
-        if (Test-Path -LiteralPath $Log) { Move-Item -Force -LiteralPath $Log -Destination "$Log.1" }
+        if (Test-PathSafe $Log) { Move-Item -Force -LiteralPath $Log -Destination "$Log.1" }
         $process = Start-Process -FilePath $Binary -NoNewWindow -Wait -PassThru `
             -WorkingDirectory $Root `
             -RedirectStandardOutput "$Log.out" -RedirectStandardError $Log

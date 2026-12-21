@@ -51,7 +51,7 @@ REELVAULT_DATA_DIR=~/ReelVault REELVAULT_LOCAL_NO_AUTH=true ./server/target/rele
 
 - **macOS (launchd)**：`./deploy/macos/install-launchd.sh [DATA_DIR]`（卸载加 `--uninstall`）
 - **Ubuntu / Debian (systemd)**：执行 `make package` 或解压 Release 包后运行 `sudo ./deploy/install.sh`
-- **Windows**：克隆仓库后直接运行 `.\deploy\windows\start.cmd`（自动检测 FFmpeg / Node.js / Rust / MSVC，并自动安装前端依赖与编译前后端；常用参数：`-DataDir D:\ReelVault`、`-Port 34123`、`-LocalNoAuth`、`-CheckOnly`、`-Rebuild`、`-Install`、`-Uninstall`）
+- **Windows**：克隆仓库后直接运行 `.\deploy\windows\start.cmd`（支持普通用户免管理员权限：缺失 FFmpeg / Node.js / Rust / MinGW 时会询问并自动安装到用户目录，再自动构建前后端并启动；常用参数：`-AutoInstall`、`-DataDir D:\ReelVault`、`-Port 34123`、`-LocalNoAuth`、`-CheckOnly`、`-Rebuild`、`-Install`、`-Uninstall`）
 - **Docker**：`make docker && docker compose up -d`（如需 HTTPS + HTTP/2，加 `--profile https`）
 
 ### 数据库备份与恢复
