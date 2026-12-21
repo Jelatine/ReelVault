@@ -1,4 +1,4 @@
-# CI check for start.cmd / reelvault.ps1 on a real Windows host (run from the repo root
+﻿# CI check for start.cmd / reelvault.ps1 on a real Windows host (run from the repo root
 # after "cargo build --release" in server and "npm run build" in frontend).
 $ErrorActionPreference = "Stop"
 $start = Join-Path $PSScriptRoot "start.cmd"
@@ -24,7 +24,25 @@ function Test-Listening([int]$Port) {
     [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
 }
 
-# 1. Foreground run with a data directory containing spaces, then a real upload and
+# 1. Invalid configured ffmpeg path fails fast with an actionable message.
+$bad = Join-Path $temp "rv-missing-ffmpeg"
+New-Item -ItemType Directory -Force $bad | Out-Null
+Set-Content -Path (Join-Path $bad "reelvault.env") -Value "REELVAULT_FFMPEG=C:\missing\ffmpeg.exe"
+$output = & $start -DataDir $bad -CheckOnly 2>&1 | Out-String
+if ($LASTEXITCODE -ne 1 -or $output -notmatch "REELVAULT_FFMPEG") {
+    throw "missing ffmpeg should exit 1 with a hint, got $LASTEXITCODE`n$output"
+}
+Write-Host "ok: invalid REELVAULT_FFMPEG reported clearly"
+
+# 2. CheckOnly diagnostic passes cleanly on a prepared repo.
+$checkData = Join-Path $temp "rv-checkonly"
+$checkOut = & $start -DataDir $checkData -CheckOnly 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) {
+    throw "CheckOnly failed with $LASTEXITCODE`n$checkOut"
+}
+Write-Host "ok: CheckOnly diagnostics passed"
+
+# 3. Foreground run with a data directory containing spaces, then a real upload and
 #    ingest through ffmpeg.
 $data = Join-Path $temp "ReelVault data"
 $port = 34124
@@ -60,15 +78,11 @@ try {
     taskkill /PID $server.Id /T /F | Out-Null
 }
 
-# 2. Background scheduled task: starts hidden, writes the log, and uninstall stops the
+# 4. Background scheduled task: starts hidden, verifies health, and uninstall stops the
 #    server it started.
 $taskData = Join-Path $temp "ReelVault task"
 $taskPort = 34125
 New-Item -ItemType Directory -Force $taskData | Out-Null
-Set-Content -Path (Join-Path $taskData "reelvault.env") -Value @(
-    "REELVAULT_FFMPEG=$((Get-Command ffmpeg).Source)",
-    "REELVAULT_FFPROBE=$((Get-Command ffprobe).Source)"
-)
 & $start -Install -DataDir $taskData -Port $taskPort
 if ($LASTEXITCODE -ne 0) { throw "install failed with $LASTEXITCODE" }
 try {
