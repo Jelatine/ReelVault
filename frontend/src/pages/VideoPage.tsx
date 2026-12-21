@@ -71,6 +71,7 @@ import TrimPanel from '../editor/TrimPanel'
 import { api, errorText } from '../lib/api'
 import { formatBytes, formatDate, formatDuration } from '../lib/format'
 import { useJobs, useTags, useVideo } from '../lib/queries'
+import { shortcutBlocked } from '../lib/shortcuts'
 import type { Video, VideoMedia } from '../lib/types'
 
 
@@ -113,7 +114,7 @@ function channelLabel(channels?: number, layout?: string) {
   return channels ? tr("{{v0}} 声道", { v0: channels }) : ''
 }
 
-function InfoPanel({ video }: { video: Video }) {
+function InfoPanel({ video, currentTime, onPause }: { video: Video; currentTime: number; onPause: () => void }) {
   useTranslation()
 
   const qc = useQueryClient()
@@ -239,7 +240,7 @@ function InfoPanel({ video }: { video: Video }) {
       )}
       <Group gap="xs">
         <Button component="a" href={video.download_url} variant="light" leftSection={<IconDownload size={16} />}>{tr("下载原文件")}</Button>
-        <LocalPlay video={video} />
+        <LocalPlay video={video} currentTime={currentTime} showReveal onBeforeOpen={onPause} />
         {video.deleted_at ? (
           <Button variant="light" leftSection={<IconRestore size={16} />} onClick={restore}>{tr("恢复")}</Button>
         ) : null}
@@ -256,6 +257,7 @@ export default function VideoPage() {
 
   const { id } = useParams()
   const navigate = useNavigate()
+  const qc = useQueryClient()
   const [params, setParams] = useSearchParams()
   const collectionId = params.get('collection')
   const collection = useCollection(collectionId)
@@ -316,6 +318,109 @@ export default function VideoPage() {
     setOverlay({})
     if (overlayKey.id !== id) setTime(0)
   }
+
+  const triageBusy = useRef(false)
+  useEffect(() => {
+    if (!video || video.deleted_at) return
+    const loadNeighbors = async () => {
+      if (!folderMode && collection.data) {
+        const neighbors = playlistNeighbors(collection.data.items, video.id)
+        return {
+          prevUrl: neighbors.previous ? playlistUrl(neighbors.previous.id, collection.data.id) : null,
+          nextUrl: neighbors.next ? playlistUrl(neighbors.next.id, collection.data.id) : null,
+        }
+      }
+      if (folderMode && folderPlaylist.data) {
+        const neighbors = playlistNeighbors(folderPlaylist.data.items, video.id)
+        return {
+          prevUrl: neighbors.previous ? `/videos/${neighbors.previous.id}?playlist=folder` : null,
+          nextUrl: neighbors.next ? `/videos/${neighbors.next.id}?playlist=folder` : null,
+        }
+      }
+      const data = await qc.fetchQuery({
+        queryKey: ['folder-playlist', video.id, video.folder_id],
+        queryFn: () => api.get<{ name: string; items: Video[] }>(`/api/videos/${video.id}/playlist`),
+        staleTime: 10_000,
+      })
+      const neighbors = playlistNeighbors(data.items, video.id)
+      return {
+        prevUrl: neighbors.previous ? `/videos/${neighbors.previous.id}` : null,
+        nextUrl: neighbors.next ? `/videos/${neighbors.next.id}` : null,
+      }
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (triageBusy.current || shortcutBlocked(event) || event.shiftKey) return
+      const key = event.key
+      const lower = key.toLowerCase()
+      if (key >= '0' && key <= '5') {
+        event.preventDefault()
+        const digit = Number(key)
+        const nextRating = digit === 0 || video.rating === digit ? 0 : digit
+        triageBusy.current = true
+        void api.patch<Video>(`/api/videos/${video.id}`, { rating: nextRating }).then((updated) => {
+          qc.setQueryData(['video', video.id], updated)
+          void qc.invalidateQueries({ queryKey: ['videos'] })
+          void qc.invalidateQueries({ queryKey: ['dashboard'] })
+          notifications.show({
+            message: nextRating ? tr('已评分 {{v0}} 星', { v0: nextRating }) : tr('已清除评分'),
+          })
+        }).catch((err) => {
+          notifications.show({ color: 'red', message: errorText(err instanceof Error ? err : String(err)) })
+        }).finally(() => { triageBusy.current = false })
+        return
+      }
+      if (lower === 'h') {
+        event.preventDefault()
+        const nextFavorite = !video.favorite
+        triageBusy.current = true
+        void api.patch<Video>(`/api/videos/${video.id}`, { favorite: nextFavorite }).then((updated) => {
+          qc.setQueryData(['video', video.id], updated)
+          void qc.invalidateQueries({ queryKey: ['videos'] })
+          void qc.invalidateQueries({ queryKey: ['dashboard'] })
+          notifications.show({ message: nextFavorite ? tr('已收藏') : tr('已取消收藏') })
+        }).catch((err) => {
+          notifications.show({ color: 'red', message: errorText(err instanceof Error ? err : String(err)) })
+        }).finally(() => { triageBusy.current = false })
+        return
+      }
+      if (key === '[' || key === ']') {
+        event.preventDefault()
+        triageBusy.current = true
+        void loadNeighbors().then(({ prevUrl, nextUrl }) => {
+          const target = key === '[' ? prevUrl : nextUrl
+          if (target) navigate(target)
+          else notifications.show({ message: key === '[' ? tr('已是第一个视频') : tr('已是最后一个视频') })
+        }).catch((err) => {
+          notifications.show({ color: 'red', message: errorText(err instanceof Error ? err : String(err)) })
+        }).finally(() => { triageBusy.current = false })
+        return
+      }
+      if (lower === 'x') {
+        event.preventDefault()
+        triageBusy.current = true
+        void (async () => {
+          let nextTarget: string | null = null
+          try {
+            const neighbors = await loadNeighbors()
+            nextTarget = neighbors.nextUrl ?? neighbors.prevUrl
+          } catch { /* Fall back to navigating back. */ }
+          await api.del(`/api/videos/${video.id}`)
+          void qc.invalidateQueries({ queryKey: ['videos'] })
+          void qc.invalidateQueries({ queryKey: ['folders'] })
+          void qc.invalidateQueries({ queryKey: ['dashboard'] })
+          notifications.show({ message: tr('已移到回收站') })
+          if (nextTarget) navigate(nextTarget, { replace: true })
+          else navigate(-1)
+        })().catch((err) => {
+          notifications.show({ color: 'red', message: errorText(err instanceof Error ? err : String(err)) })
+        }).finally(() => { triageBusy.current = false })
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [video, folderMode, collection.data, folderPlaylist.data, qc, navigate])
 
   if (isLoading) {
     return (
@@ -495,7 +600,7 @@ export default function VideoPage() {
         <Grid.Col span={{ base: 12, lg: theater ? 12 : 4 }}>
           <Stack>
             <Paper withBorder p="md">
-              <InfoPanel key={`${video.id}:${video.updated_at}`} video={video} />
+              <InfoPanel key={`${video.id}:${video.updated_at}`} video={video} currentTime={time} onPause={pause} />
             </Paper>
             <Paper withBorder p="md">
               <EditHistory videoId={video.id} />

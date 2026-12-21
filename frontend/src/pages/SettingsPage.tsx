@@ -25,7 +25,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconDeviceDesktop, IconEdit, IconLogout } from '@tabler/icons-react'
 import { promptText } from '../components/prompt'
 import BackupPanel from '../components/BackupPanel'
+import CleanupPanel from '../components/CleanupPanel'
 import HlsSettings from '../components/HlsSettings'
+import LocalPlaySettings from '../components/LocalPlaySettings'
 import LocationsPanel from '../components/LocationsPanel'
 import TwoFactorPanel from '../components/TwoFactorPanel'
 import ObservabilityPanel from '../components/ObservabilityPanel'
@@ -263,10 +265,10 @@ export default function SettingsPage() {
   const groups = [
     { id: 'general', name: tr('通用'), keywords: tr('通知、应用安装、PWA'), content: <><PwaPanel /><NotificationPanel /></> },
     { id: 'media', name: tr('媒体管理'), keywords: tr('导入、缩略图、媒体分析'), content: <><ImportSettings /><SpritePanel /><MediaProbePanel /></> },
-    { id: 'playback', name: tr('播放与转码'), keywords: tr('编码、后台任务、Worker、HLS'), content: <><EncodingPanel /><WorkerPanel /><HlsSettings /></> },
+    { id: 'playback', name: tr('播放与转码'), keywords: tr('编码、后台任务、Worker、HLS、本地播放器'), content: <><LocalPlaySettings /><EncodingPanel /><WorkerPanel /><HlsSettings /></> },
     { id: 'storage', name: tr('存储'), keywords: tr('存储位置、备份、恢复、WebDAV'), content: <><LocationsPanel /><StoragePanel /><BackupPanel /><WebdavPanel /></> },
     { id: 'security', name: tr('安全'), keywords: tr('设备、登录、双因素认证、密码'), content: <><Devices /><TwoFactorPanel /><div><Title order={4} mb="sm">{tr('修改密码')}</Title><PasswordForm /></div></> },
-    { id: 'system', name: tr('系统'), keywords: tr('监控、日志、运行状态'), content: <><ObservabilityPanel /><SystemPanel /></> },
+    { id: 'system', name: tr('系统'), keywords: tr('监控、日志、运行状态、清理、历史残留'), content: <><CleanupPanel /><ObservabilityPanel /><SystemPanel /></> },
   ]
   const active = groups.find(group => group.id === params.get('section'))?.id
   const term = query.trim().toLowerCase()

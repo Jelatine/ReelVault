@@ -330,6 +330,7 @@ def authenticate(request: Request, settings: Settings) -> Response | None:
         "UNLOCK",
         "PROPPATCH",
     ],
+    include_in_schema=False,
 )
 @router.api_route(
     "/dav/{value:path}",
@@ -349,6 +350,7 @@ def authenticate(request: Request, settings: Settings) -> Response | None:
         "UNLOCK",
         "PROPPATCH",
     ],
+    include_in_schema=False,
 )
 async def browse(request: Request, value: str = "") -> Response:
     settings: Settings = request.app.state.settings

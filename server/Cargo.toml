@@ -1,0 +1,40 @@
+[package]
+name = "reelvault-server"
+version = "0.4.0-dev"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "reelvault"
+path = "src/main.rs"
+
+[dependencies]
+argon2 = "0.5"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+dotenvy = "0.15"
+fs2 = "0.4"
+hex = "0.4"
+mime_guess = "2"
+pinyin = "0.10"
+rand = "0.8"
+rusqlite = { version = "0.35", features = ["bundled", "functions", "backup"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3"
+
+[profile.release]
+strip = true
+lto = "thin"

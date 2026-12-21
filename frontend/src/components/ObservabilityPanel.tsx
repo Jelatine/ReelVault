@@ -17,10 +17,6 @@ export default function ObservabilityPanel() {
   const names: Record<string, string> = {
     login_success: tr('登录成功'), login_failure: tr('登录失败'), login_limited: tr('登录受到限流'), logout: tr('退出登录'),
     video_trash: tr('视频移入回收站'), video_restore: tr('视频已恢复'), video_purge: tr('视频已彻底删除'), trash_retention: tr('回收站到期清理'),
-    upgrade_started: tr('升级已开始'), upgrade_applied: tr('升级已应用，等待重启'), upgrade_failed: tr('升级失败'), upgrade_restarted: tr('新版本已启动'),
-  }
-  const outcomes: Record<string, string> = {
-    restart_pending: tr('等待服务重启'), unconfirmed: tr('回滚尚未确认，请检查服务日志'), old_version_preserved: tr('旧版本已保留或恢复'),
   }
   const query = useQuery({
     queryKey: ['audit', event, cursor],
@@ -47,8 +43,6 @@ export default function ObservabilityPanel() {
         <Group justify="space-between"><Text fw={600}>{names[entry.event] ?? entry.event}</Text><Text size="xs" c="dimmed">{formatDate(entry.created_at)}</Text></Group>
         <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{tr('操作人：{{actor}} · 来源：{{peer}}', { actor: entry.actor, peer: entry.peer || tr('本机任务') })}</Text>
         {entry.target && <Text size="xs" style={{ overflowWrap: 'anywhere' }}>{tr('对象：{{target}}', { target: entry.target })}</Text>}
-        {typeof entry.details.from_version === 'string' && typeof entry.details.to_version === 'string' && <Text size="sm">{entry.details.from_version} → {entry.details.to_version}</Text>}
-        {typeof entry.details.outcome === 'string' && outcomes[entry.details.outcome] && <Text size="sm">{outcomes[entry.details.outcome]}</Text>}
       </Stack></Paper>)}
       <Group>
         <Button size="xs" variant="default" disabled={cursors.length === 1 || query.isFetching} onClick={() => setCursors(values => values.slice(0, -1))}>{tr('较新的记录')}</Button>

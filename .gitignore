@@ -18,6 +18,7 @@ frontend/test-results/
 # Runtime data / build output
 data/
 dist/
+server/target/
 *.log
 .env
 .DS_Store

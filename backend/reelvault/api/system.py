@@ -14,6 +14,7 @@ from starlette.background import BackgroundTask
 from .. import __version__
 from ..auth import require_auth
 from ..backup import create_backup
+from ..cleanup import inspect_cleanup, run_cleanup
 from ..config import Settings
 from ..db import get_db
 from ..errors import APIError
@@ -104,6 +105,22 @@ def export_backup(settings: Settings = Depends(get_settings)) -> FileResponse:
         headers={"Cache-Control": "no-store"},
         background=BackgroundTask(path.unlink, missing_ok=True),
     )
+
+
+@router.get("/api/system/cleanup", dependencies=[Depends(require_auth)])
+def cleanup_preview(
+    db: Session = Depends(get_db, scope="function"),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    return inspect_cleanup(db, settings)
+
+
+@router.post("/api/system/cleanup", dependencies=[Depends(require_auth)])
+def execute_cleanup(
+    db: Session = Depends(get_db, scope="function"),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    return run_cleanup(db, settings)
 
 
 @router.get("/healthz")

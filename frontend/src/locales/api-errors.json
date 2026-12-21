@@ -586,5 +586,17 @@
   "av1_two_pass_unsupported": {
     "zh": "当前 FFmpeg 不支持 AV1 两遍编码，请升级 FFmpeg，或改用画质模式、H.264 或 H.265",
     "en": "This FFmpeg build does not support AV1 two-pass encoding. Upgrade FFmpeg or use quality mode, H.264 or H.265."
+  },
+  "local_reveal_failed": {
+    "zh": "无法打开文件所在目录",
+    "en": "Could not reveal the file in the local file manager"
+  },
+  "cover_source_changed": {
+    "zh": "源视频已变化，请重新选择封面",
+    "en": "The source video changed; please select the cover again."
+  },
+  "cover_timeout": {
+    "zh": "封面处理超时",
+    "en": "Cover processing timed out."
   }
 }

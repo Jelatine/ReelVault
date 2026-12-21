@@ -40,10 +40,6 @@ EVENTS = (
     "video_restore",
     "video_purge",
     "trash_retention",
-    "upgrade_started",
-    "upgrade_applied",
-    "upgrade_failed",
-    "upgrade_restarted",
 )
 
 

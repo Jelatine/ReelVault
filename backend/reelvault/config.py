@@ -80,6 +80,7 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 34123
     local_media: bool = True
+    local_player: str = ""
     media_port: int = Field(0, ge=0, le=65535)
     media_lan: bool = False
     media_proxy: bool = False

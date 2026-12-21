@@ -220,6 +220,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     validated = Settings(**saved_webdav.value)
                     settings.webdav_enabled = validated.webdav_enabled
                     settings.webdav_token_hash = validated.webdav_token_hash
+                saved_local_play = db.get(RuntimeSetting, "local_play")
+                if saved_local_play:
+                    validated = Settings(**saved_local_play.value)
+                    settings.local_player = validated.local_player
             bootstrap_admin(app, settings)
             cleanup_stale_uploads(app, settings)
             app.state.ffmpeg_version = await ffmpeg_version(settings.ffmpeg)
