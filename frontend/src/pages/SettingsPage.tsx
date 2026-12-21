@@ -29,8 +29,6 @@ import CleanupPanel from '../components/CleanupPanel'
 import HlsSettings from '../components/HlsSettings'
 import LocalPlaySettings from '../components/LocalPlaySettings'
 import LocationsPanel from '../components/LocationsPanel'
-import TwoFactorPanel from '../components/TwoFactorPanel'
-import ObservabilityPanel from '../components/ObservabilityPanel'
 import StoragePanel from '../components/StoragePanel'
 import EncodingPanel from '../components/EncodingPanel'
 import WorkerPanel from '../components/WorkerPanel'
@@ -38,7 +36,6 @@ import ImportSettings from '../components/ImportSettings'
 import PwaPanel from '../components/PwaPanel'
 import LanguageSelect from '../components/LanguageSelect'
 import NotificationPanel from '../components/NotificationPanel'
-import WebdavPanel from '../components/WebdavPanel'
 import SpritePanel from '../components/SpritePanel'
 import MediaProbePanel from '../components/MediaProbePanel'
 import { api } from '../lib/api'
@@ -50,23 +47,21 @@ function PasswordForm() {
   useTranslation()
 
   const form = useForm({
-    initialValues: { current_password: '', new_password: '', confirm: '', code: '', logout_others: true },
+    initialValues: { current_password: '', new_password: '', confirm: '', logout_others: true },
     validate: {
       new_password: (v) => (v.length < 6 ? tr("密码至少 6 位") : null),
       confirm: (v, values) => (v !== values.new_password ? tr("两次输入不一致") : null),
     },
   })
   const qc = useQueryClient()
-  const factor = useQuery({ queryKey: ['totp'], queryFn: () => api.get<{ enabled: boolean }>('/api/auth/totp') })
   return (
     <form
-      onSubmit={form.onSubmit(async ({ current_password, new_password, logout_others, code }) => {
+      onSubmit={form.onSubmit(async ({ current_password, new_password, logout_others }) => {
         try {
           const r = await api.post<{ revoked: number }>('/api/auth/password', {
             current_password,
             new_password,
             logout_others,
-            code: code || null,
           })
           notifications.show({
             color: 'green',
@@ -83,7 +78,6 @@ function PasswordForm() {
         <PasswordInput visibilityToggleButtonProps={{ tabIndex: 0, "aria-label": tr("显示或隐藏密码") }} label={tr("当前密码")} autoComplete="current-password" {...form.getInputProps('current_password')} />
         <PasswordInput visibilityToggleButtonProps={{ tabIndex: 0, "aria-label": tr("显示或隐藏密码") }} label={tr("新密码")} autoComplete="new-password" {...form.getInputProps('new_password')} error={typeof form.errors.new_password === 'string' ? translateStoredText(form.errors.new_password) : form.errors.new_password} />
         <PasswordInput visibilityToggleButtonProps={{ tabIndex: 0, "aria-label": tr("显示或隐藏密码") }} label={tr("确认新密码")} autoComplete="new-password" {...form.getInputProps('confirm')} error={typeof form.errors.confirm === 'string' ? translateStoredText(form.errors.confirm) : form.errors.confirm} />
-        {factor.data?.enabled && <TextInput label={tr('验证码或恢复码')} autoComplete="one-time-code" required maxLength={64} {...form.getInputProps('code')} />}
         <Checkbox label={tr("同时退出其他所有设备")} {...form.getInputProps('logout_others', { type: 'checkbox' })} />
         <Button type="submit">{tr("修改密码")}</Button>
       </Stack>
@@ -266,9 +260,9 @@ export default function SettingsPage() {
     { id: 'general', name: tr('通用'), keywords: tr('通知、应用安装、PWA'), content: <><PwaPanel /><NotificationPanel /></> },
     { id: 'media', name: tr('媒体管理'), keywords: tr('导入、缩略图、媒体分析'), content: <><ImportSettings /><SpritePanel /><MediaProbePanel /></> },
     { id: 'playback', name: tr('播放与转码'), keywords: tr('编码、后台任务、Worker、HLS、本地播放器'), content: <><LocalPlaySettings /><EncodingPanel /><WorkerPanel /><HlsSettings /></> },
-    { id: 'storage', name: tr('存储'), keywords: tr('存储位置、备份、恢复、WebDAV'), content: <><LocationsPanel /><StoragePanel /><BackupPanel /><WebdavPanel /></> },
-    { id: 'security', name: tr('安全'), keywords: tr('设备、登录、双因素认证、密码'), content: <><Devices /><TwoFactorPanel /><div><Title order={4} mb="sm">{tr('修改密码')}</Title><PasswordForm /></div></> },
-    { id: 'system', name: tr('系统'), keywords: tr('监控、日志、运行状态、清理、历史残留'), content: <><CleanupPanel /><ObservabilityPanel /><SystemPanel /></> },
+    { id: 'storage', name: tr('存储'), keywords: tr('存储位置、备份、恢复'), content: <><LocationsPanel /><StoragePanel /><BackupPanel /></> },
+    { id: 'security', name: tr('安全'), keywords: tr('设备、登录、密码'), content: <><Devices /><div><Title order={4} mb="sm">{tr('修改密码')}</Title><PasswordForm /></div></> },
+    { id: 'system', name: tr('系统'), keywords: tr('运行状态、清理、历史残留'), content: <><CleanupPanel /><SystemPanel /></> },
   ]
   const active = groups.find(group => group.id === params.get('section'))?.id
   const term = query.trim().toLowerCase()

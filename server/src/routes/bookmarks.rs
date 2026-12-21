@@ -52,8 +52,8 @@ fn default_kind() -> String {
 
 pub fn video_signature(settings: &Settings, video: &VideoRow) -> ApiResult<Value> {
     let path = settings.resolve_media_path(&video.file_path);
-    let meta = std::fs::metadata(&path)
-        .map_err(|_| ApiError::conflict("源文件缺失", "file_not_found"))?;
+    let meta =
+        std::fs::metadata(&path).map_err(|_| ApiError::conflict("源文件缺失", "file_not_found"))?;
     let mtime_ns = meta
         .modified()
         .ok()
@@ -126,89 +126,91 @@ async fn list_bookmarks(
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let res = state.db.read(|conn| -> rusqlite::Result<ApiResult<Value>> {
-        let video = match ready_video(conn, &video_id) {
-            Ok(v) => v,
-            Err(e) => return Ok(Err(e)),
-        };
-        let current = match video_signature(&settings, &video) {
-            Ok(s) => s,
-            Err(e) => return Ok(Err(e)),
-        };
-        let embedded = video
-            .meta
-            .get("chapters")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
+    let res = state
+        .db
+        .read(|conn| -> rusqlite::Result<ApiResult<Value>> {
+            let video = match ready_video(conn, &video_id) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(e)),
+            };
+            let current = match video_signature(&settings, &video) {
+                Ok(s) => s,
+                Err(e) => return Ok(Err(e)),
+            };
+            let embedded = video
+                .meta
+                .get("chapters")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
 
-        let scene_row: Option<(i64, String, String)> = conn
-            .query_row(
-                "SELECT asset_version, signature, cuts FROM scene_analyses WHERE video_id = ?1",
-                [&video_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        let mut scenes = Vec::new();
-        let mut stale = false;
-        if let Some((ver, sig_raw, cuts_raw)) = scene_row {
-            let sig_val: Value = serde_json::from_str(&sig_raw).unwrap_or(Value::Null);
-            if ver == video.asset_version && sig_val == current {
-                scenes.push((0.0, "场景 1".to_string()));
-                if let Ok(cuts) = serde_json::from_str::<Vec<Value>>(&cuts_raw) {
-                    for (idx, cut) in cuts.iter().enumerate() {
-                        if let Some(t) = cut.get("time").and_then(|v| v.as_f64()) {
-                            scenes.push((t, format!("场景 {}", idx + 2)));
+            let scene_row: Option<(i64, String, String)> = conn
+                .query_row(
+                    "SELECT asset_version, signature, cuts FROM scene_analyses WHERE video_id = ?1",
+                    [&video_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let mut scenes = Vec::new();
+            let mut stale = false;
+            if let Some((ver, sig_raw, cuts_raw)) = scene_row {
+                let sig_val: Value = serde_json::from_str(&sig_raw).unwrap_or(Value::Null);
+                if ver == video.asset_version && sig_val == current {
+                    scenes.push((0.0, "场景 1".to_string()));
+                    if let Ok(cuts) = serde_json::from_str::<Vec<Value>>(&cuts_raw) {
+                        for (idx, cut) in cuts.iter().enumerate() {
+                            if let Some(t) = cut.get("time").and_then(|v| v.as_f64()) {
+                                scenes.push((t, format!("场景 {}", idx + 2)));
+                            }
                         }
                     }
+                } else {
+                    stale = true;
                 }
-            } else {
-                stale = true;
             }
-        }
 
-        let mut stmt = conn.prepare(
-            "SELECT id, position, title, note, kind, signature
+            let mut stmt = conn.prepare(
+                "SELECT id, position, title, note, kind, signature
              FROM bookmarks WHERE video_id = ?1 AND user_id = ?2
              ORDER BY position ASC, created_at ASC",
-        )?;
-        let mut bookmarks = Vec::new();
-        let mut manual = Vec::new();
-        let rows = stmt.query_map(params![video_id, auth.user_id], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, f64>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, String>(5)?,
-            ))
-        })?;
-        for row in rows {
-            let (id, pos, title, note, kind, sig_raw) = row?;
-            let sig_val: Value = serde_json::from_str(&sig_raw).unwrap_or(Value::Null);
-            let is_stale = sig_val != current;
-            if kind == "chapter" && !is_stale && pos < video.duration {
-                manual.push((pos, title.clone()));
+            )?;
+            let mut bookmarks = Vec::new();
+            let mut manual = Vec::new();
+            let rows = stmt.query_map(params![video_id, auth.user_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, f64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })?;
+            for row in rows {
+                let (id, pos, title, note, kind, sig_raw) = row?;
+                let sig_val: Value = serde_json::from_str(&sig_raw).unwrap_or(Value::Null);
+                let is_stale = sig_val != current;
+                if kind == "chapter" && !is_stale && pos < video.duration {
+                    manual.push((pos, title.clone()));
+                }
+                bookmarks.push(json!({
+                    "id": id,
+                    "position": pos,
+                    "title": title,
+                    "note": note,
+                    "kind": kind,
+                    "stale": is_stale,
+                }));
             }
-            bookmarks.push(json!({
-                "id": id,
-                "position": pos,
-                "title": title,
-                "note": note,
-                "kind": kind,
-                "stale": is_stale,
-            }));
-        }
 
-        let chapters = combine_chapters(video.duration, &embedded, &scenes, &manual);
-        Ok(Ok(json!({
-            "bookmarks": bookmarks,
-            "chapters": chapters,
-            "embedded_chapters": embedded,
-            "chapters_stale": stale,
-        })))
-    })??;
+            let chapters = combine_chapters(video.duration, &embedded, &scenes, &manual);
+            Ok(Ok(json!({
+                "bookmarks": bookmarks,
+                "chapters": chapters,
+                "embedded_chapters": embedded,
+                "chapters_stale": stale,
+            })))
+        })??;
     Ok(Json(res))
 }
 
@@ -312,7 +314,12 @@ fn validate_bookmark(body: &BookmarkBody, duration: f64) -> ApiResult<(String, S
     let title = {
         let t = body.title.trim();
         if t.is_empty() {
-            if body.kind == "chapter" { "章节" } else { "书签" }.to_string()
+            if body.kind == "chapter" {
+                "章节"
+            } else {
+                "书签"
+            }
+            .to_string()
         } else {
             t.to_string()
         }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Install or upgrade ReelVault on Ubuntu (22.04 / 24.04).
-# Run from an extracted release archive:  sudo ./deploy/install.sh
+# Install or upgrade ReelVault (single Rust binary) on Ubuntu / Debian.
+# Run from an extracted release archive or repo root (after `make build`):
+#   sudo ./deploy/install.sh
 set -euo pipefail
 
 APP_DIR=/opt/reelvault
@@ -12,33 +13,51 @@ if [[ $EUID -ne 0 ]]; then
   echo "请使用 root 运行: sudo $0" >&2
   exit 1
 fi
-if [[ ! -f "$SRC_DIR/backend/pyproject.toml" ]]; then
-  echo "找不到 backend/，请在解压后的发布包中运行此脚本" >&2
-  exit 1
-fi
-if [[ ! -f "$SRC_DIR/backend/reelvault/static/index.html" ]]; then
-  echo "缺少前端文件 backend/reelvault/static，请使用 Release 发布包或先执行 make build" >&2
+
+BIN_SRC=""
+if [[ -x "$SRC_DIR/reelvault" ]]; then
+  BIN_SRC="$SRC_DIR/reelvault"
+elif [[ -x "$SRC_DIR/server/target/release/reelvault" ]]; then
+  BIN_SRC="$SRC_DIR/server/target/release/reelvault"
+else
+  echo "找不到 reelvault 二进制文件，请使用 Release 发布包或先执行 make build" >&2
   exit 1
 fi
 
+STATIC_SRC=""
+if [[ -f "$SRC_DIR/static/index.html" ]]; then
+  STATIC_SRC="$SRC_DIR/static"
+elif [[ -f "$SRC_DIR/frontend/dist/index.html" ]]; then
+  STATIC_SRC="$SRC_DIR/frontend/dist"
+else
+  echo "缺少前端文件 static/index.html，请使用 Release 发布包或先执行 make build" >&2
+  exit 1
+fi
 
-for binary in uv python3 ffmpeg ffprobe; do
-  command -v "$binary" >/dev/null || { echo "请先离线安装 $binary" >&2; exit 1; }
+RES_SRC=""
+if [[ -d "$SRC_DIR/resources" ]]; then
+  RES_SRC="$SRC_DIR/resources"
+elif [[ -d "$SRC_DIR/server/resources" ]]; then
+  RES_SRC="$SRC_DIR/server/resources"
+fi
+
+for binary in ffmpeg ffprobe; do
+  command -v "$binary" >/dev/null || { echo "请先安装 $binary" >&2; exit 1; }
 done
+
 echo "==> 创建用户与目录"
 id reelvault >/dev/null 2>&1 || useradd --system --home "$DATA_DIR" --shell /usr/sbin/nologin reelvault
 mkdir -p "$APP_DIR" "$DATA_DIR" "$CONF_DIR"
 chown reelvault:reelvault "$DATA_DIR"
 
 echo "==> 复制程序文件到 $APP_DIR"
-rm -rf "$APP_DIR/reelvault"
-cp -r "$SRC_DIR/backend/reelvault" "$SRC_DIR/backend/pyproject.toml" "$SRC_DIR/backend/uv.lock" "$APP_DIR/"
-[[ -f "$SRC_DIR/backend/.python-version" ]] && cp "$SRC_DIR/backend/.python-version" "$APP_DIR/"
+install -m 0755 "$BIN_SRC" "$APP_DIR/reelvault"
+rm -rf "$APP_DIR/static" "$APP_DIR/resources"
+cp -r "$STATIC_SRC" "$APP_DIR/static"
+if [[ -n "$RES_SRC" ]]; then
+  cp -r "$RES_SRC" "$APP_DIR/resources"
+fi
 chown -R reelvault:reelvault "$APP_DIR"
-
-echo "==> 安装 Python 依赖"
-sudo -u reelvault env HOME="$DATA_DIR" UV_PYTHON_INSTALL_DIR="$APP_DIR/.python" \
-  UV_CACHE_DIR="$APP_DIR/.uv-cache" uv sync --offline --project "$APP_DIR" --frozen --no-dev
 
 if [[ ! -f "$CONF_DIR/reelvault.env" ]]; then
   echo "==> 写入默认配置 $CONF_DIR/reelvault.env"

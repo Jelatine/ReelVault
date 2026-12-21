@@ -95,7 +95,10 @@ fn validate_upload_init(body: &UploadInit) -> ApiResult<Vec<String>> {
         ));
     }
     if !is_video_ext(FsPath::new(&body.filename)) {
-        return Err(ApiError::bad_request("不支持的视频格式", "video_format_unsupported"));
+        return Err(ApiError::bad_request(
+            "不支持的视频格式",
+            "video_format_unsupported",
+        ));
     }
     let rel = body.relative_path.as_deref().unwrap_or(&body.filename);
     if rel.chars().count() > 2048 {
@@ -143,7 +146,10 @@ async fn init_upload(
         .clone()
         .unwrap_or_else(|| settings.storage_default.clone());
     if storage_id != "local" && !settings.storage_locations.contains_key(&storage_id) {
-        return Err(ApiError::bad_request("无效的存储位置", "storage_location_not_found"));
+        return Err(ApiError::bad_request(
+            "无效的存储位置",
+            "storage_location_not_found",
+        ));
     }
     let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<Value>> {
         if !folder_exists(conn, body.folder_id)? {
@@ -287,7 +293,10 @@ async fn upload_chunk(
     while let Some(chunk_res) = stream.next().await {
         let chunk = chunk_res.map_err(|e| ApiError::bad_request(&e.to_string(), "bad_request"))?;
         if query.offset + written + (chunk.len() as u64) > size as u64 {
-            return Err(ApiError::bad_request("数据超出文件大小", "upload_size_exceeded"));
+            return Err(ApiError::bad_request(
+                "数据超出文件大小",
+                "upload_size_exceeded",
+            ));
         }
         file.write_all(&chunk).await?;
         written += chunk.len() as u64;

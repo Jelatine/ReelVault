@@ -74,7 +74,10 @@ async fn remember(
 ) -> ApiResult<Json<Value>> {
     let q = body.query.trim().to_string();
     if q.is_empty() {
-        return Err(ApiError::bad_request("搜索内容不能为空", "search_query_empty"));
+        return Err(ApiError::bad_request(
+            "搜索内容不能为空",
+            "search_query_empty",
+        ));
     }
     if q.chars().count() > 512 {
         return Err(ApiError::new(
@@ -118,7 +121,10 @@ async fn remember(
 
 async fn clear_recent(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Json<Value>> {
     state.db.write(|conn| {
-        conn.execute("DELETE FROM recent_searches WHERE user_id = ?1", [auth.user_id])?;
+        conn.execute(
+            "DELETE FROM recent_searches WHERE user_id = ?1",
+            [auth.user_id],
+        )?;
         Ok(())
     })?;
     Ok(Json(json!({ "ok": true })))
@@ -136,7 +142,10 @@ async fn forget(
         )
     })?;
     if deleted == 0 {
-        return Err(ApiError::not_found("最近搜索不存在", "recent_search_not_found"));
+        return Err(ApiError::not_found(
+            "最近搜索不存在",
+            "recent_search_not_found",
+        ));
     }
     Ok(Json(json!({ "ok": true })))
 }
@@ -154,49 +163,48 @@ async fn suggestions(
     let like_term = escaped_like(&term.to_lowercase());
 
     let res = state.db.read(|conn| {
-        let videos: Vec<Value> = if term.chars().count() >= 3
-            && phonetic.as_ref().is_none_or(|p| p.len() >= 3)
-        {
-            let mut expr = format!("title:\"{}\"", term.replace('"', "\"\""));
-            if let Some(ref p) = phonetic {
-                expr = format!("({expr} OR {{title_pinyin title_initials}}:\"{p}\")");
-            }
-            let mut stmt = conn.prepare(
-                "SELECT v.id, v.title, (reelvault_casefold(v.title) LIKE ?1 ESCAPE '\\') AS lit
+        let videos: Vec<Value> =
+            if term.chars().count() >= 3 && phonetic.as_ref().is_none_or(|p| p.len() >= 3) {
+                let mut expr = format!("title:\"{}\"", term.replace('"', "\"\""));
+                if let Some(ref p) = phonetic {
+                    expr = format!("({expr} OR {{title_pinyin title_initials}}:\"{p}\")");
+                }
+                let mut stmt = conn.prepare(
+                    "SELECT v.id, v.title, (reelvault_casefold(v.title) LIKE ?1 ESCAPE '\\') AS lit
                  FROM videos v JOIN video_search vs ON vs.video_id = v.id
                  WHERE v.deleted_at IS NULL AND v.status = 'ready' AND video_search MATCH ?2
                  ORDER BY lit DESC, v.title ASC, v.id ASC LIMIT 6",
-            )?;
-            stmt.query_map(params![like_term, expr], |r| {
-                Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)? }))
-            })?
-            .collect::<rusqlite::Result<_>>()?
-        } else if let Some(ref p) = phonetic {
-            let p_like = format!("%{p}%");
-            let mut stmt = conn.prepare(
-                "SELECT v.id, v.title, (reelvault_casefold(v.title) LIKE ?1 ESCAPE '\\') AS lit
+                )?;
+                stmt.query_map(params![like_term, expr], |r| {
+                    Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)? }))
+                })?
+                .collect::<rusqlite::Result<_>>()?
+            } else if let Some(ref p) = phonetic {
+                let p_like = format!("%{p}%");
+                let mut stmt = conn.prepare(
+                    "SELECT v.id, v.title, (reelvault_casefold(v.title) LIKE ?1 ESCAPE '\\') AS lit
                  FROM videos v JOIN video_search vs ON vs.video_id = v.id
                  WHERE v.deleted_at IS NULL AND v.status = 'ready'
                    AND (reelvault_casefold(v.title) LIKE ?1 ESCAPE '\\'
                         OR vs.title_pinyin LIKE ?2 OR vs.title_initials LIKE ?2)
                  ORDER BY lit DESC, v.title ASC, v.id ASC LIMIT 6",
-            )?;
-            stmt.query_map(params![like_term, p_like], |r| {
-                Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)? }))
-            })?
-            .collect::<rusqlite::Result<_>>()?
-        } else {
-            let mut stmt = conn.prepare(
-                "SELECT v.id, v.title FROM videos v
+                )?;
+                stmt.query_map(params![like_term, p_like], |r| {
+                    Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)? }))
+                })?
+                .collect::<rusqlite::Result<_>>()?
+            } else {
+                let mut stmt = conn.prepare(
+                    "SELECT v.id, v.title FROM videos v
                  WHERE v.deleted_at IS NULL AND v.status = 'ready'
                    AND reelvault_casefold(v.title) LIKE ?1 ESCAPE '\\'
                  ORDER BY v.title ASC, v.id ASC LIMIT 6",
-            )?;
-            stmt.query_map([&like_term], |r| {
-                Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)? }))
-            })?
-            .collect::<rusqlite::Result<_>>()?
-        };
+                )?;
+                stmt.query_map([&like_term], |r| {
+                    Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)? }))
+                })?
+                .collect::<rusqlite::Result<_>>()?
+            };
 
         let tags: Vec<Value> = {
             let mut stmt = conn.prepare(

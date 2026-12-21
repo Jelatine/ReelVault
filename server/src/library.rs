@@ -152,8 +152,7 @@ fn parse_iso6709(location: &str) -> Option<Value> {
 }
 
 pub fn source_metadata(meta: &Map<String, Value>) -> Map<String, Value> {
-    let lower: HashMap<String, &Value> =
-        meta.iter().map(|(k, v)| (k.to_lowercase(), v)).collect();
+    let lower: HashMap<String, &Value> = meta.iter().map(|(k, v)| (k.to_lowercase(), v)).collect();
     let first = |keys: &[&str]| -> Option<String> {
         for &k in keys {
             if let Some(Value::String(s)) = lower.get(k) {
@@ -378,19 +377,31 @@ impl VideoRow {
         let poster_suffix = self
             .meta
             .get("poster_version")
-            .and_then(|v| v.as_i64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
+            .and_then(|v| {
+                v.as_i64()
+                    .map(|n| n.to_string())
+                    .or_else(|| v.as_str().map(str::to_string))
+            })
             .map(|p| format!("&p={p}"))
             .unwrap_or_default();
         let sprite_suffix = self
             .meta
             .get("sprite_version")
-            .and_then(|v| v.as_i64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
+            .and_then(|v| {
+                v.as_i64()
+                    .map(|n| n.to_string())
+                    .or_else(|| v.as_str().map(str::to_string))
+            })
             .map(|s| format!("&s={s}"))
             .unwrap_or_default();
         let waveform_url = self
             .meta
             .get("waveform_version")
-            .and_then(|v| v.as_i64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
+            .and_then(|v| {
+                v.as_i64()
+                    .map(|n| n.to_string())
+                    .or_else(|| v.as_str().map(str::to_string))
+            })
             .map(|w| format!("{base}/waveform.json?v={ver}&w={w}"));
         let rotation = self
             .meta
@@ -461,7 +472,9 @@ pub fn load_tags_for_videos(
     );
     let mut stmt = conn.prepare(&sql)?;
     let params = rusqlite::params_from_iter(video_ids.iter());
-    let rows = stmt.query_map(params, |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let rows = stmt.query_map(params, |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
     for row in rows {
         let (vid, tag) = row?;
         map.entry(vid).or_default().push(tag);
@@ -498,7 +511,11 @@ pub fn folder_exists(conn: &Connection, folder_id: Option<i64>) -> rusqlite::Res
     let Some(id) = folder_id else {
         return Ok(true);
     };
-    conn.query_row("SELECT EXISTS(SELECT 1 FROM folders WHERE id = ?1)", [id], |r| r.get(0))
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM folders WHERE id = ?1)",
+        [id],
+        |r| r.get(0),
+    )
 }
 
 pub fn set_video_tags(conn: &Connection, video_id: &str, names: &[String]) -> rusqlite::Result<()> {
@@ -510,11 +527,9 @@ pub fn set_video_tags(conn: &Connection, video_id: &str, names: &[String]) -> ru
 
     conn.execute("DELETE FROM video_tags WHERE video_id = ?1", [video_id])?;
     for name in clean {
-        conn.execute(
-            "INSERT OR IGNORE INTO tags (name) VALUES (?1)",
-            [&name],
-        )?;
-        let tag_id: i64 = conn.query_row("SELECT id FROM tags WHERE name = ?1", [&name], |r| r.get(0))?;
+        conn.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", [&name])?;
+        let tag_id: i64 =
+            conn.query_row("SELECT id FROM tags WHERE name = ?1", [&name], |r| r.get(0))?;
         conn.execute(
             "INSERT OR IGNORE INTO video_tags (video_id, tag_id) VALUES (?1, ?2)",
             params![video_id, tag_id],
@@ -541,7 +556,11 @@ pub fn stream_path(settings: &Settings, video: &VideoRow, hevc: bool) -> PathBuf
         .get("dolby_vision_profile")
         .and_then(|v| v.as_i64());
     if hevc && video.video_codec == "hevc" && !is_hdr && dv_profile != Some(5) {
-        if let Some(hevc_rel) = video.meta.get("hevc_playable_path").and_then(|v| v.as_str()) {
+        if let Some(hevc_rel) = video
+            .meta
+            .get("hevc_playable_path")
+            .and_then(|v| v.as_str())
+        {
             let candidate = settings.resolve_media_path(hevc_rel);
             if candidate.is_file() {
                 return candidate;

@@ -55,7 +55,10 @@ impl Importer {
             .optional()
         }) && let Ok(val) = serde_json::from_str::<Value>(&raw)
         {
-            enabled = val.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+            enabled = val
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             stable_seconds = val
                 .get("stable_seconds")
                 .and_then(|v| v.as_u64())
@@ -138,7 +141,12 @@ impl Importer {
             .unwrap_or_else(|_| settings.data_dir.clone());
         let mut managed_roots = vec![data_canon];
         for entry in settings.storage_locations.values() {
-            managed_roots.push(entry.path.canonicalize().unwrap_or_else(|_| entry.path.clone()));
+            managed_roots.push(
+                entry
+                    .path
+                    .canonicalize()
+                    .unwrap_or_else(|_| entry.path.clone()),
+            );
         }
         if managed_roots.iter().any(|m| root.starts_with(m)) {
             return Err("导入目录不能位于 ReelVault 数据目录内".to_string());
@@ -178,7 +186,8 @@ impl Importer {
                 for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
                     set.insert(row?);
                 }
-                let mut stmt2 = conn.prepare("SELECT source_path FROM videos WHERE source_path IS NOT NULL")?;
+                let mut stmt2 =
+                    conn.prepare("SELECT source_path FROM videos WHERE source_path IS NOT NULL")?;
                 for row in stmt2.query_map([], |r| r.get::<_, String>(0))? {
                     set.insert(row?);
                 }
@@ -253,7 +262,8 @@ impl Importer {
                 && let Err(err) = fs::copy(&path, &dest)
             {
                 let _ = fs::remove_file(&dest);
-                self.inner.lock().expect("importer lock").error = Some(format!("{orig_name}: {err}"));
+                self.inner.lock().expect("importer lock").error =
+                    Some(format!("{orig_name}: {err}"));
                 continue;
             }
 

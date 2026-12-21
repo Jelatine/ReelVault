@@ -81,7 +81,15 @@ async fn system_info(State(state): State<AppState>, _auth: AuthUser) -> ApiResul
             [],
             |r| r.get(0),
         )?;
-        Ok((lib_count, lib_size, trash_count, trash_size, running, queued, paused))
+        Ok((
+            lib_count,
+            lib_size,
+            trash_count,
+            trash_size,
+            running,
+            queued,
+            paused,
+        ))
     })?;
 
     let (features_val, tone_mapper_val) = {
@@ -168,7 +176,8 @@ async fn export_backup(State(state): State<AppState>, _auth: AuthUser) -> ApiRes
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/zip"));
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if let Ok(cd) = HeaderValue::from_str(&format!("attachment; filename=\"reelvault-{filename}\"")) {
+    if let Ok(cd) = HeaderValue::from_str(&format!("attachment; filename=\"reelvault-{filename}\""))
+    {
         headers.insert(CONTENT_DISPOSITION, cd);
     }
     Ok((StatusCode::OK, headers, bytes).into_response())
@@ -250,7 +259,9 @@ async fn storage_estimate(
             *reqs.entry(k).or_insert(0) += v;
         }
     }
-    let snap = state.db.read(|conn| storage_snapshot(conn, &settings, &reqs))?;
+    let snap = state
+        .db
+        .read(|conn| storage_snapshot(conn, &settings, &reqs))?;
     Ok(Json(snap))
 }
 
@@ -340,12 +351,18 @@ async fn configure_import_watch(
 
 async fn cleanup_preview(State(state): State<AppState>, _auth: AuthUser) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let preview = state.db.read(|conn| Ok(inspect_cleanup(conn, &settings)))??;
-    Ok(Json(serde_json::to_value(preview).map_err(ApiError::internal)?))
+    let preview = state
+        .db
+        .read(|conn| Ok(inspect_cleanup(conn, &settings)))??;
+    Ok(Json(
+        serde_json::to_value(preview).map_err(ApiError::internal)?,
+    ))
 }
 
 async fn cleanup_execute(State(state): State<AppState>, _auth: AuthUser) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
     let result = state.db.write(|conn| Ok(run_cleanup(conn, &settings)))??;
-    Ok(Json(serde_json::to_value(result).map_err(ApiError::internal)?))
+    Ok(Json(
+        serde_json::to_value(result).map_err(ApiError::internal)?,
+    ))
 }

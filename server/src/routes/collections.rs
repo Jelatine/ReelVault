@@ -19,7 +19,10 @@ use crate::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/collections", get(list_collections).post(create_collection))
+        .route(
+            "/api/collections",
+            get(list_collections).post(create_collection),
+        )
         .route(
             "/api/collections/{collection_id}",
             get(collection_detail)
@@ -98,7 +101,10 @@ fn dedup(ids: Vec<String>) -> Vec<String> {
     out
 }
 
-async fn list_collections(State(state): State<AppState>, _auth: AuthUser) -> ApiResult<Json<Vec<Value>>> {
+async fn list_collections(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+) -> ApiResult<Json<Vec<Value>>> {
     let items = state.db.read(|conn| {
         let mut counts: HashMap<i64, i64> = HashMap::new();
         {
@@ -114,7 +120,8 @@ async fn list_collections(State(state): State<AppState>, _auth: AuthUser) -> Api
                 counts.insert(id, c);
             }
         }
-        let mut stmt = conn.prepare("SELECT id, name, description FROM collections ORDER BY name ASC")?;
+        let mut stmt =
+            conn.prepare("SELECT id, name, description FROM collections ORDER BY name ASC")?;
         let rows = stmt.query_map([], |r| {
             let id: i64 = r.get(0)?;
             Ok(json!({
@@ -136,7 +143,11 @@ async fn create_collection(
 ) -> ApiResult<Json<Value>> {
     let name = body.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 128 || body.description.chars().count() > 10_000 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "合集名称或描述无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "合集名称或描述无效",
+        ));
     }
     let ids = dedup(body.video_ids);
     let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<Value>> {
@@ -179,7 +190,9 @@ async fn collection_detail(
     _auth: AuthUser,
     Path(collection_id): Path<i64>,
 ) -> ApiResult<Json<Value>> {
-    let res = state.db.read(|conn| Ok(collection_detail_json(conn, collection_id)))??;
+    let res = state
+        .db
+        .read(|conn| Ok(collection_detail_json(conn, collection_id)))??;
     Ok(Json(res))
 }
 
@@ -191,25 +204,34 @@ async fn update_collection(
 ) -> ApiResult<Json<Value>> {
     let name = body.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 128 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "合集名称无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "合集名称无效",
+        ));
     }
-    let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<Value>> {
-        if let Err(e) = get_collection(conn, collection_id) {
-            return Ok(Err(e));
-        }
-        if let Err(err) = conn.execute(
-            "UPDATE collections SET name = ?1, description = ?2 WHERE id = ?3",
-            params![name, body.description, collection_id],
-        ) {
-            if let rusqlite::Error::SqliteFailure(ref f, _) = err
-                && f.code == rusqlite::ErrorCode::ConstraintViolation
-            {
-                return Ok(Err(ApiError::conflict("同名合集已存在或合集内容已变化，请刷新后重试", "collection_conflict")));
+    let res = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<Value>> {
+            if let Err(e) = get_collection(conn, collection_id) {
+                return Ok(Err(e));
             }
-            return Err(err);
-        }
-        Ok(collection_detail_json(conn, collection_id))
-    })??;
+            if let Err(err) = conn.execute(
+                "UPDATE collections SET name = ?1, description = ?2 WHERE id = ?3",
+                params![name, body.description, collection_id],
+            ) {
+                if let rusqlite::Error::SqliteFailure(ref f, _) = err
+                    && f.code == rusqlite::ErrorCode::ConstraintViolation
+                {
+                    return Ok(Err(ApiError::conflict(
+                        "同名合集已存在或合集内容已变化，请刷新后重试",
+                        "collection_conflict",
+                    )));
+                }
+                return Err(err);
+            }
+            Ok(collection_detail_json(conn, collection_id))
+        })??;
     Ok(Json(res))
 }
 
@@ -235,7 +257,11 @@ async fn add_items(
 ) -> ApiResult<Json<Value>> {
     let ids = dedup(body.video_ids);
     if ids.is_empty() || ids.len() > 1000 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "视频列表无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "视频列表无效",
+        ));
     }
     let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<Value>> {
         if let Err(e) = get_collection(conn, collection_id) {
@@ -271,16 +297,18 @@ async fn remove_item(
     _auth: AuthUser,
     Path((collection_id, video_id)): Path<(i64, String)>,
 ) -> ApiResult<Json<Value>> {
-    let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<Value>> {
-        if let Err(e) = get_collection(conn, collection_id) {
-            return Ok(Err(e));
-        }
-        conn.execute(
-            "DELETE FROM collection_items WHERE collection_id = ?1 AND video_id = ?2",
-            params![collection_id, video_id],
-        )?;
-        Ok(collection_detail_json(conn, collection_id))
-    })??;
+    let res = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<Value>> {
+            if let Err(e) = get_collection(conn, collection_id) {
+                return Ok(Err(e));
+            }
+            conn.execute(
+                "DELETE FROM collection_items WHERE collection_id = ?1 AND video_id = ?2",
+                params![collection_id, video_id],
+            )?;
+            Ok(collection_detail_json(conn, collection_id))
+        })??;
     Ok(Json(res))
 }
 

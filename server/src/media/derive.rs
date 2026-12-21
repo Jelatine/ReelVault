@@ -4,16 +4,10 @@
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{
-    fs,
-    io::Read,
-    path::Path,
-};
+use std::{fs, io::Read, path::Path};
 
 use crate::media::{
-    ffmpeg::{
-        EncodingRuntime, FfmpegError, JobControl, run_ffmpeg_progress, run_ffmpeg_simple,
-    },
+    ffmpeg::{EncodingRuntime, FfmpegError, JobControl, run_ffmpeg_progress, run_ffmpeg_simple},
     probe::MediaInfo,
     timing::parse_timing,
 };
@@ -129,10 +123,16 @@ pub async fn make_preview(
 ) -> Result<(), FfmpegError> {
     let w = 480;
     let h = scaled_height(info, w);
-    let scale = format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps=15");
+    let scale = format!(
+        "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps=15"
+    );
     let vf = normalize_vf(info, Some(&scale));
     let clip_dur = info.duration.clamp(0.5, 4.0);
-    let start = if info.duration > 6.0 { info.duration * 0.15 } else { 0.0 };
+    let start = if info.duration > 6.0 {
+        info.duration * 0.15
+    } else {
+        0.0
+    };
 
     let args = vec![
         "-ss".into(),
@@ -256,8 +256,16 @@ where
             "+faststart".into(),
             out.to_string_lossy().to_string(),
         ];
-        run_ffmpeg_progress(ffmpeg, &args, info.duration, stall_timeout, control, None, on_progress)
-            .await?;
+        run_ffmpeg_progress(
+            ffmpeg,
+            &args,
+            info.duration,
+            stall_timeout,
+            control,
+            None,
+            on_progress,
+        )
+        .await?;
         return Ok(());
     }
 
@@ -274,9 +282,19 @@ where
     if !vf.is_empty() {
         args.extend(["-vf".into(), vf]);
     }
-    args.extend(["-c:v".into(), enc.clone(), "-pix_fmt".into(), "yuv420p".into()]);
+    args.extend([
+        "-c:v".into(),
+        enc.clone(),
+        "-pix_fmt".into(),
+        "yuv420p".into(),
+    ]);
     if enc == "libx264" {
-        args.extend(["-crf".into(), "21".into(), "-preset".into(), "medium".into()]);
+        args.extend([
+            "-crf".into(),
+            "21".into(),
+            "-preset".into(),
+            "medium".into(),
+        ]);
     } else if enc.ends_with("_videotoolbox") {
         args.extend(["-q:v".into(), "65".into()]);
     }
@@ -331,7 +349,16 @@ where
             "+faststart".into(),
             out.to_string_lossy().to_string(),
         ]);
-        run_ffmpeg_progress(ffmpeg, &sw, info.duration, stall_timeout, control, None, |_| {}).await?;
+        run_ffmpeg_progress(
+            ffmpeg,
+            &sw,
+            info.duration,
+            stall_timeout,
+            control,
+            None,
+            |_| {},
+        )
+        .await?;
         return Ok(());
     }
     res.map(|_| ())
@@ -370,11 +397,13 @@ where
         let is_portrait = info.height > info.width;
         let (tw, th) = if is_portrait {
             let w = even(tier_short);
-            let h = even(((info.height as f64 / info.width.max(1) as f64) * w as f64).round() as i64);
+            let h =
+                even(((info.height as f64 / info.width.max(1) as f64) * w as f64).round() as i64);
             (w, h)
         } else {
             let h = even(tier_short);
-            let w = even(((info.width as f64 / info.height.max(1) as f64) * h as f64).round() as i64);
+            let w =
+                even(((info.width as f64 / info.height.max(1) as f64) * h as f64).round() as i64);
             (w, h)
         };
         let tier_dir = out_dir.join(format!("v{idx}"));
@@ -534,7 +563,9 @@ pub async fn detect_scenes(
 
 pub async fn detect_crop(ffmpeg: &str, src: &Path, duration: f64) -> Result<Value, FfmpegError> {
     let points = if duration > 8.0 {
-        (1..=6).map(|i| duration * (i as f64) / 7.0).collect::<Vec<_>>()
+        (1..=6)
+            .map(|i| duration * (i as f64) / 7.0)
+            .collect::<Vec<_>>()
     } else {
         vec![0.0]
     };
@@ -644,7 +675,9 @@ pub fn sha256_file(path: &Path) -> Result<String, FfmpegError> {
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
-        let n = f.read(&mut buf).map_err(|e| FfmpegError::Io(e.to_string()))?;
+        let n = f
+            .read(&mut buf)
+            .map_err(|e| FfmpegError::Io(e.to_string()))?;
         if n == 0 {
             break;
         }
@@ -663,8 +696,10 @@ pub async fn load_or_build_timing(
         && let Ok(val) = serde_json::from_str::<Value>(&raw)
         && val.get("signature") == Some(sig)
         && let (Some(f), Some(k)) = (
-            val.get("frames").and_then(|v| serde_json::from_value::<Vec<f64>>(v.clone()).ok()),
-            val.get("keyframes").and_then(|v| serde_json::from_value::<Vec<f64>>(v.clone()).ok()),
+            val.get("frames")
+                .and_then(|v| serde_json::from_value::<Vec<f64>>(v.clone()).ok()),
+            val.get("keyframes")
+                .and_then(|v| serde_json::from_value::<Vec<f64>>(v.clone()).ok()),
         )
     {
         return Ok((f, k));
@@ -683,9 +718,7 @@ pub async fn load_or_build_timing(
     ];
     let out = tokio::time::timeout(
         std::time::Duration::from_secs(120),
-        tokio::process::Command::new(ffprobe)
-            .args(&args)
-            .output(),
+        tokio::process::Command::new(ffprobe).args(&args).output(),
     )
     .await
     .map_err(|_| FfmpegError::Timeout("帧索引提取超时".into()))?

@@ -133,7 +133,11 @@ fn load_tag(conn: &rusqlite::Connection, tag_id: i64) -> ApiResult<TagResponse> 
     })
 }
 
-fn rewrite_saved_tags(conn: &rusqlite::Connection, old: &str, new: Option<&str>) -> rusqlite::Result<()> {
+fn rewrite_saved_tags(
+    conn: &rusqlite::Connection,
+    old: &str,
+    new: Option<&str>,
+) -> rusqlite::Result<()> {
     if let Some(new_name) = new {
         let mut stmt = conn.prepare("SELECT id, filters FROM smart_folders")?;
         let folders: Vec<(i64, String)> = stmt
@@ -189,7 +193,10 @@ fn rewrite_saved_tags(conn: &rusqlite::Connection, old: &str, new: Option<&str>)
             }
             conn.execute(
                 "UPDATE uploads SET tags = ?1 WHERE id = ?2",
-                params![serde_json::to_string(&next).unwrap_or_else(|_| "[]".into()), id],
+                params![
+                    serde_json::to_string(&next).unwrap_or_else(|_| "[]".into()),
+                    id
+                ],
             )?;
         }
     }
@@ -203,13 +210,19 @@ fn map_conflict(err: rusqlite::Error, is_group: bool) -> ApiError {
         return if is_group {
             ApiError::conflict("同名标签分组已存在", "tag_group_name_conflict")
         } else {
-            ApiError::conflict("同名标签已存在，请选择其他名称或合并标签", "tag_name_conflict")
+            ApiError::conflict(
+                "同名标签已存在，请选择其他名称或合并标签",
+                "tag_name_conflict",
+            )
         };
     }
     ApiError::from(err)
 }
 
-async fn list_tags(State(state): State<AppState>, _auth: AuthUser) -> ApiResult<Json<Vec<TagResponse>>> {
+async fn list_tags(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+) -> ApiResult<Json<Vec<TagResponse>>> {
     let items = state.db.read(|conn| {
         let mut counts: HashMap<i64, (i64, i64)> = HashMap::new();
         {
@@ -220,7 +233,13 @@ async fn list_tags(State(state): State<AppState>, _auth: AuthUser) -> ApiResult<
                  FROM video_tags vt JOIN videos v ON v.id = vt.video_id
                  GROUP BY vt.tag_id",
             )?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })?;
             for row in rows {
                 let (id, active, trash) = row?;
                 counts.insert(id, (active, trash));
@@ -251,11 +270,16 @@ async fn list_tags(State(state): State<AppState>, _auth: AuthUser) -> ApiResult<
     Ok(Json(items))
 }
 
-async fn list_groups(State(state): State<AppState>, _auth: AuthUser) -> ApiResult<Json<Vec<Value>>> {
+async fn list_groups(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+) -> ApiResult<Json<Vec<Value>>> {
     let items = state.db.read(|conn| {
         let mut counts: HashMap<i64, i64> = HashMap::new();
         {
-            let mut stmt = conn.prepare("SELECT group_id, COUNT(*) FROM tags WHERE group_id IS NOT NULL GROUP BY group_id")?;
+            let mut stmt = conn.prepare(
+                "SELECT group_id, COUNT(*) FROM tags WHERE group_id IS NOT NULL GROUP BY group_id",
+            )?;
             let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
             for row in rows {
                 let (gid, c) = row?;
@@ -280,7 +304,11 @@ async fn create_group(
 ) -> ApiResult<Json<Value>> {
     let name = body.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 64 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "分组名称无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "分组名称无效",
+        ));
     }
     let id = state
         .db
@@ -300,11 +328,20 @@ async fn rename_group(
 ) -> ApiResult<Json<Value>> {
     let name = body.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 64 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "分组名称无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "分组名称无效",
+        ));
     }
     let updated = state
         .db
-        .write(|conn| conn.execute("UPDATE tag_groups SET name = ?1 WHERE id = ?2", params![name, group_id]))
+        .write(|conn| {
+            conn.execute(
+                "UPDATE tag_groups SET name = ?1 WHERE id = ?2",
+                params![name, group_id],
+            )
+        })
         .map_err(|e| map_conflict(e, true))?;
     if updated == 0 {
         return Err(ApiError::not_found("标签分组不存在", "tag_group_not_found"));
@@ -333,29 +370,38 @@ async fn create_tag(
 ) -> ApiResult<Json<TagResponse>> {
     let name = body.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 64 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "标签名称无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "标签名称无效",
+        ));
     }
     let color = validate_color(body.color)?;
-    let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<TagResponse>> {
-        if let Some(gid) = body.group_id {
-            let exists: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM tag_groups WHERE id = ?1)",
-                [gid],
-                |r| r.get(0),
-            )?;
-            if !exists {
-                return Ok(Err(ApiError::not_found("标签分组不存在", "tag_group_not_found")));
+    let res = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<TagResponse>> {
+            if let Some(gid) = body.group_id {
+                let exists: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM tag_groups WHERE id = ?1)",
+                    [gid],
+                    |r| r.get(0),
+                )?;
+                if !exists {
+                    return Ok(Err(ApiError::not_found(
+                        "标签分组不存在",
+                        "tag_group_not_found",
+                    )));
+                }
             }
-        }
-        if let Err(err) = conn.execute(
-            "INSERT INTO tags (name, color, group_id) VALUES (?1, ?2, ?3)",
-            params![name, color, body.group_id],
-        ) {
-            return Ok(Err(map_conflict(err, false)));
-        }
-        let id = conn.last_insert_rowid();
-        Ok(load_tag(conn, id))
-    })??;
+            if let Err(err) = conn.execute(
+                "INSERT INTO tags (name, color, group_id) VALUES (?1, ?2, ?3)",
+                params![name, color, body.group_id],
+            ) {
+                return Ok(Err(map_conflict(err, false)));
+            }
+            let id = conn.last_insert_rowid();
+            Ok(load_tag(conn, id))
+        })??;
     Ok(Json(res))
 }
 
@@ -373,51 +419,60 @@ async fn update_tag(
         Some(n) => {
             let t = n.trim().to_string();
             if t.is_empty() || t.chars().count() > 64 {
-                return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "标签名称无效"));
+                return Err(ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "validation_error",
+                    "标签名称无效",
+                ));
             }
             Some(t)
         }
         None => None,
     };
 
-    let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<TagResponse>> {
-        let current = match load_tag(conn, tag_id) {
-            Ok(t) => t,
-            Err(e) => return Ok(Err(e)),
-        };
-        let target_group = match body.group_id {
-            Some(Some(gid)) => {
-                let exists: bool = conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM tag_groups WHERE id = ?1)",
-                    [gid],
-                    |r| r.get(0),
-                )?;
-                if !exists {
-                    return Ok(Err(ApiError::not_found("标签分组不存在", "tag_group_not_found")));
+    let res = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<TagResponse>> {
+            let current = match load_tag(conn, tag_id) {
+                Ok(t) => t,
+                Err(e) => return Ok(Err(e)),
+            };
+            let target_group = match body.group_id {
+                Some(Some(gid)) => {
+                    let exists: bool = conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM tag_groups WHERE id = ?1)",
+                        [gid],
+                        |r| r.get(0),
+                    )?;
+                    if !exists {
+                        return Ok(Err(ApiError::not_found(
+                            "标签分组不存在",
+                            "tag_group_not_found",
+                        )));
+                    }
+                    Some(gid)
                 }
-                Some(gid)
-            }
-            Some(None) => None,
-            None => current.group_id,
-        };
-        let final_name = next_name.clone().unwrap_or_else(|| current.name.clone());
-        let final_color = next_color.unwrap_or(current.color);
+                Some(None) => None,
+                None => current.group_id,
+            };
+            let final_name = next_name.clone().unwrap_or_else(|| current.name.clone());
+            let final_color = next_color.unwrap_or(current.color);
 
-        let tx = conn.transaction()?;
-        if let Err(err) = tx.execute(
-            "UPDATE tags SET name = ?1, color = ?2, group_id = ?3 WHERE id = ?4",
-            params![final_name, final_color, target_group, tag_id],
-        ) {
-            return Ok(Err(map_conflict(err, false)));
-        }
-        if let Some(ref renamed) = next_name
-            && renamed != &current.name
-        {
-            rewrite_saved_tags(&tx, &current.name, Some(renamed))?;
-        }
-        tx.commit()?;
-        Ok(load_tag(conn, tag_id))
-    })??;
+            let tx = conn.transaction()?;
+            if let Err(err) = tx.execute(
+                "UPDATE tags SET name = ?1, color = ?2, group_id = ?3 WHERE id = ?4",
+                params![final_name, final_color, target_group, tag_id],
+            ) {
+                return Ok(Err(map_conflict(err, false)));
+            }
+            if let Some(ref renamed) = next_name
+                && renamed != &current.name
+            {
+                rewrite_saved_tags(&tx, &current.name, Some(renamed))?;
+            }
+            tx.commit()?;
+            Ok(load_tag(conn, tag_id))
+        })??;
     Ok(Json(res))
 }
 
@@ -428,38 +483,43 @@ async fn merge_tag(
     Json(body): Json<MergeBody>,
 ) -> ApiResult<Json<Value>> {
     if tag_id == body.target_id {
-        return Err(ApiError::bad_request("不能将标签合并到自身", "tag_self_merge"));
+        return Err(ApiError::bad_request(
+            "不能将标签合并到自身",
+            "tag_self_merge",
+        ));
     }
-    let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<Value>> {
-        let source = match load_tag(conn, tag_id) {
-            Ok(t) => t,
-            Err(e) => return Ok(Err(e)),
-        };
-        let target = match load_tag(conn, body.target_id) {
-            Ok(t) => t,
-            Err(e) => return Ok(Err(e)),
-        };
-        let tx = conn.transaction()?;
-        let updated: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM video_tags WHERE tag_id = ?1",
-            [source.id],
-            |r| r.get(0),
-        )?;
-        tx.execute(
-            "INSERT OR IGNORE INTO video_tags (video_id, tag_id)
+    let res = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<Value>> {
+            let source = match load_tag(conn, tag_id) {
+                Ok(t) => t,
+                Err(e) => return Ok(Err(e)),
+            };
+            let target = match load_tag(conn, body.target_id) {
+                Ok(t) => t,
+                Err(e) => return Ok(Err(e)),
+            };
+            let tx = conn.transaction()?;
+            let updated: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM video_tags WHERE tag_id = ?1",
+                [source.id],
+                |r| r.get(0),
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO video_tags (video_id, tag_id)
              SELECT video_id, ?1 FROM video_tags WHERE tag_id = ?2",
-            params![target.id, source.id],
-        )?;
-        rewrite_saved_tags(&tx, &source.name, Some(&target.name))?;
-        tx.execute("DELETE FROM video_tags WHERE tag_id = ?1", [source.id])?;
-        tx.execute("DELETE FROM tags WHERE id = ?1", [source.id])?;
-        tx.commit()?;
-        let refreshed = match load_tag(conn, target.id) {
-            Ok(t) => t,
-            Err(e) => return Ok(Err(e)),
-        };
-        Ok(Ok(json!({ "tag": refreshed, "updated": updated })))
-    })??;
+                params![target.id, source.id],
+            )?;
+            rewrite_saved_tags(&tx, &source.name, Some(&target.name))?;
+            tx.execute("DELETE FROM video_tags WHERE tag_id = ?1", [source.id])?;
+            tx.execute("DELETE FROM tags WHERE id = ?1", [source.id])?;
+            tx.commit()?;
+            let refreshed = match load_tag(conn, target.id) {
+                Ok(t) => t,
+                Err(e) => return Ok(Err(e)),
+            };
+            Ok(Ok(json!({ "tag": refreshed, "updated": updated })))
+        })??;
     Ok(Json(res))
 }
 

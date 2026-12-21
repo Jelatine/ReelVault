@@ -18,7 +18,10 @@ use crate::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/system/locations", get(list_locations).post(add_location))
+        .route(
+            "/api/system/locations",
+            get(list_locations).post(add_location),
+        )
         .route("/api/system/locations/default", put(set_default))
         .route(
             "/api/system/locations/{location_id}",
@@ -93,11 +96,17 @@ async fn update_location(
 ) -> ApiResult<Json<Value>> {
     let mut updated = state.settings.read().expect("settings lock").clone();
     if !updated.storage_locations.contains_key(&location_id) {
-        return Err(ApiError::not_found("存储位置不存在", "storage_location_not_found"));
+        return Err(ApiError::not_found(
+            "存储位置不存在",
+            "storage_location_not_found",
+        ));
     }
     let name = body.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 128 {
-        return Err(ApiError::bad_request("存储位置名称无效", "storage_location_invalid"));
+        return Err(ApiError::bad_request(
+            "存储位置名称无效",
+            "storage_location_invalid",
+        ));
     }
     let candidate = PathBuf::from(&body.path);
     let meta = std::fs::symlink_metadata(&candidate)
@@ -128,9 +137,13 @@ async fn update_location(
         ));
     }
 
-    updated
-        .storage_locations
-        .insert(location_id.clone(), StorageRoot { name, path: resolved });
+    updated.storage_locations.insert(
+        location_id.clone(),
+        StorageRoot {
+            name,
+            path: resolved,
+        },
+    );
     if library_root(&updated, &location_id).is_err() {
         return Err(ApiError::bad_request(
             "挂载目录的存储标识不匹配，未改变配置",
@@ -162,7 +175,11 @@ async fn set_default(
         persist_locations(conn, &updated)?;
         describe_locations(conn, &updated)
     })?;
-    state.settings.write().expect("settings lock").storage_default = updated.storage_default;
+    state
+        .settings
+        .write()
+        .expect("settings lock")
+        .storage_default = updated.storage_default;
     Ok(Json(res))
 }
 
@@ -173,33 +190,38 @@ async fn remove_location(
 ) -> ApiResult<Json<Value>> {
     let mut updated = state.settings.read().expect("settings lock").clone();
     if !updated.storage_locations.contains_key(&location_id) {
-        return Err(ApiError::not_found("存储位置不存在", "storage_location_not_found"));
+        return Err(ApiError::not_found(
+            "存储位置不存在",
+            "storage_location_not_found",
+        ));
     }
     let prefix = format!("volumes/{location_id}/%");
-    let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<Value>> {
-        let has_video: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM videos WHERE file_path LIKE ?1)",
-            [&prefix],
-            |r| r.get(0),
-        )?;
-        let has_upload: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM uploads WHERE storage_id = ?1)",
-            [&location_id],
-            |r| r.get(0),
-        )?;
-        if has_video || has_upload {
-            return Ok(Err(ApiError::conflict(
-                "存储位置仍有视频或未完成任务，不能移除",
-                "storage_location_in_use",
-            )));
-        }
-        updated.storage_locations.remove(&location_id);
-        if updated.storage_default == location_id {
-            updated.storage_default = "local".to_string();
-        }
-        persist_locations(conn, &updated)?;
-        Ok(Ok(describe_locations(conn, &updated)?))
-    })??;
+    let res = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<Value>> {
+            let has_video: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM videos WHERE file_path LIKE ?1)",
+                [&prefix],
+                |r| r.get(0),
+            )?;
+            let has_upload: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM uploads WHERE storage_id = ?1)",
+                [&location_id],
+                |r| r.get(0),
+            )?;
+            if has_video || has_upload {
+                return Ok(Err(ApiError::conflict(
+                    "存储位置仍有视频或未完成任务，不能移除",
+                    "storage_location_in_use",
+                )));
+            }
+            updated.storage_locations.remove(&location_id);
+            if updated.storage_default == location_id {
+                updated.storage_default = "local".to_string();
+            }
+            persist_locations(conn, &updated)?;
+            Ok(Ok(describe_locations(conn, &updated)?))
+        })??;
     {
         let mut guard = state.settings.write().expect("settings lock");
         guard.storage_locations = updated.storage_locations;

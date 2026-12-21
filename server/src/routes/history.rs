@@ -41,7 +41,11 @@ fn sources_of(video: &VideoRow) -> Vec<Value> {
     Vec::new()
 }
 
-fn source_state(source: &Value, conn: &rusqlite::Connection, settings: &Settings) -> rusqlite::Result<Value> {
+fn source_state(
+    source: &Value,
+    conn: &rusqlite::Connection,
+    settings: &Settings,
+) -> rusqlite::Result<Value> {
     let src_id = source.get("id").and_then(|v| v.as_str()).unwrap_or("");
     let src_file_path = source.get("file_path").and_then(|v| v.as_str());
     let src_size = source.get("size").and_then(|v| v.as_i64());
@@ -60,8 +64,9 @@ fn source_state(source: &Value, conn: &rusqlite::Connection, settings: &Settings
         && video.as_ref().is_none_or(|v| v.file_path != fp)
         && let Some(sz) = src_size
     {
-        let fallback_sql =
-            format!("SELECT {VIDEO_SELECT_COLS} FROM videos WHERE file_path = ?1 AND size = ?2 LIMIT 1");
+        let fallback_sql = format!(
+            "SELECT {VIDEO_SELECT_COLS} FROM videos WHERE file_path = ?1 AND size = ?2 LIMIT 1"
+        );
         if let Some(saved) = conn
             .query_row(&fallback_sql, params![fp, sz], VideoRow::from_row)
             .optional()?
@@ -109,70 +114,72 @@ async fn history(
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let res = state.db.read(|conn| -> rusqlite::Result<ApiResult<Value>> {
-        let first = match get_video(conn, &video_id, true) {
-            Ok(v) => v,
-            Err(e) => return Ok(Err(e)),
-        };
-        let mut pending = VecDeque::from([first]);
-        let mut seen = HashSet::new();
-        let mut nodes = Vec::new();
-
-        while let Some(video) = pending.pop_front() {
-            if seen.len() >= 1000 {
-                pending.push_front(video);
-                break;
-            }
-            if !seen.insert(video.id.clone()) {
-                continue;
-            }
-            let raw_sources = sources_of(&video);
-            let mut sources = Vec::with_capacity(raw_sources.len());
-            for s in &raw_sources {
-                sources.push(source_state(s, conn, &settings)?);
-            }
-            let asset_error = if video
-                .edit_params
-                .as_ref()
-                .and_then(|p| p.get("op"))
-                .and_then(|v| v.as_str())
-                == Some("subtitle")
-            {
-                Some("该编辑类型已停用")
-            } else {
-                None
+    let res = state
+        .db
+        .read(|conn| -> rusqlite::Result<ApiResult<Value>> {
+            let first = match get_video(conn, &video_id, true) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(e)),
             };
-            let can_recreate = video.edit_params.is_some()
-                && !sources.is_empty()
-                && sources
-                    .iter()
-                    .all(|s| s.get("available").and_then(|v| v.as_bool()) == Some(true))
-                && asset_error.is_none();
+            let mut pending = VecDeque::from([first]);
+            let mut seen = HashSet::new();
+            let mut nodes = Vec::new();
 
-            for s in &sources {
-                if let Some(pid) = s.get("id").and_then(|v| v.as_str())
-                    && !seen.contains(pid)
-                    && let Ok(parent) = get_video(conn, pid, true)
-                {
-                    pending.push_back(parent);
+            while let Some(video) = pending.pop_front() {
+                if seen.len() >= 1000 {
+                    pending.push_front(video);
+                    break;
                 }
+                if !seen.insert(video.id.clone()) {
+                    continue;
+                }
+                let raw_sources = sources_of(&video);
+                let mut sources = Vec::with_capacity(raw_sources.len());
+                for s in &raw_sources {
+                    sources.push(source_state(s, conn, &settings)?);
+                }
+                let asset_error = if video
+                    .edit_params
+                    .as_ref()
+                    .and_then(|p| p.get("op"))
+                    .and_then(|v| v.as_str())
+                    == Some("subtitle")
+                {
+                    Some("该编辑类型已停用")
+                } else {
+                    None
+                };
+                let can_recreate = video.edit_params.is_some()
+                    && !sources.is_empty()
+                    && sources
+                        .iter()
+                        .all(|s| s.get("available").and_then(|v| v.as_bool()) == Some(true))
+                    && asset_error.is_none();
+
+                for s in &sources {
+                    if let Some(pid) = s.get("id").and_then(|v| v.as_str())
+                        && !seen.contains(pid)
+                        && let Ok(parent) = get_video(conn, pid, true)
+                    {
+                        pending.push_back(parent);
+                    }
+                }
+
+                nodes.push(json!({
+                    "id": video.id,
+                    "title": video.title,
+                    "deleted": video.deleted_at.is_some(),
+                    "edit": video.edit_params,
+                    "asset_error": asset_error,
+                    "sources": sources,
+                    "can_recreate": can_recreate,
+                }));
             }
 
-            nodes.push(json!({
-                "id": video.id,
-                "title": video.title,
-                "deleted": video.deleted_at.is_some(),
-                "edit": video.edit_params,
-                "asset_error": asset_error,
-                "sources": sources,
-                "can_recreate": can_recreate,
-            }));
-        }
-
-        Ok(Ok(json!({
-            "nodes": nodes,
-            "truncated": !pending.is_empty(),
-        })))
-    })??;
+            Ok(Ok(json!({
+                "nodes": nodes,
+                "truncated": !pending.is_empty(),
+            })))
+        })??;
     Ok(Json(res))
 }

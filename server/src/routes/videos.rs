@@ -82,15 +82,22 @@ fn escape_like(s: &str) -> String {
 pub fn query_videos(conn: &rusqlite::Connection, q: &ListVideosQuery) -> ApiResult<Value> {
     let page = q.page.unwrap_or(1).max(1);
     let page_size = q.page_size.unwrap_or(48).clamp(1, 500);
-    let folder = if q.folder.is_empty() { "all" } else { q.folder.as_str() };
+    let folder = if q.folder.is_empty() {
+        "all"
+    } else {
+        q.folder.as_str()
+    };
     let order = match q.order.as_deref() {
         Some("asc") => "ASC",
         _ => "DESC",
     };
-    let sort = q
-        .sort
-        .as_deref()
-        .unwrap_or_else(|| if q.q.trim().is_empty() { "captured" } else { "relevance" });
+    let sort = q.sort.as_deref().unwrap_or_else(|| {
+        if q.q.trim().is_empty() {
+            "captured"
+        } else {
+            "relevance"
+        }
+    });
 
     let parsed = parse_search(&q.q)?;
     let terms = parsed.terms;
@@ -98,19 +105,29 @@ pub fn query_videos(conn: &rusqlite::Connection, q: &ListVideosQuery) -> ApiResu
     if let (Some(lo), Some(hi)) = (q.duration_min, q.duration_max)
         && lo > hi
     {
-        return Err(ApiError::bad_request("筛选范围的下限不能超过上限", "filter_range_invalid"));
+        return Err(ApiError::bad_request(
+            "筛选范围的下限不能超过上限",
+            "filter_range_invalid",
+        ));
     }
     if let (Some(lo), Some(hi)) = (q.size_min, q.size_max)
         && lo > hi
     {
-        return Err(ApiError::bad_request("筛选范围的下限不能超过上限", "filter_range_invalid"));
+        return Err(ApiError::bad_request(
+            "筛选范围的下限不能超过上限",
+            "filter_range_invalid",
+        ));
     }
 
     let parse_dt_bound = |raw: &Option<String>| -> ApiResult<Option<String>> {
         match raw.as_deref().filter(|s| !s.trim().is_empty()) {
             Some(s) => {
                 let dt = parse_iso_utc(s).ok_or_else(|| {
-                    ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "日期格式无效")
+                    ApiError::new(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "validation_error",
+                        "日期格式无效",
+                    )
                 })?;
                 Ok(Some(format_sqlite_dt(dt)))
             }
@@ -124,12 +141,18 @@ pub fn query_videos(conn: &rusqlite::Connection, q: &ListVideosQuery) -> ApiResu
     if let (Some(lo), Some(hi)) = (&created_after, &created_before)
         && lo > hi
     {
-        return Err(ApiError::bad_request("筛选范围的下限不能超过上限", "filter_range_invalid"));
+        return Err(ApiError::bad_request(
+            "筛选范围的下限不能超过上限",
+            "filter_range_invalid",
+        ));
     }
     if let (Some(lo), Some(hi)) = (&captured_after, &captured_before)
         && lo > hi
     {
-        return Err(ApiError::bad_request("筛选范围的下限不能超过上限", "filter_range_invalid"));
+        return Err(ApiError::bad_request(
+            "筛选范围的下限不能超过上限",
+            "filter_range_invalid",
+        ));
     }
 
     let mut joins = String::new();
@@ -312,7 +335,9 @@ pub fn query_videos(conn: &rusqlite::Connection, q: &ListVideosQuery) -> ApiResu
 
     let where_clause = wheres.join(" AND ");
     let count_sql = format!("SELECT COUNT(*) FROM videos{joins} WHERE {where_clause}");
-    let total: i64 = conn.query_row(&count_sql, params_from_iter(sql_params.iter()), |r| r.get(0))?;
+    let total: i64 = conn.query_row(&count_sql, params_from_iter(sql_params.iter()), |r| {
+        r.get(0)
+    })?;
 
     let order_clause = if sort == "relevance" && has_match {
         "bm25(video_search, 0, 8, 1, 3, 4, 2, 1) ASC, videos.id ASC".to_string()
@@ -353,7 +378,10 @@ pub fn query_videos(conn: &rusqlite::Connection, q: &ListVideosQuery) -> ApiResu
         })?
         .collect::<rusqlite::Result<_>>()?;
 
-    let ids: Vec<String> = rows_with_excerpt.iter().map(|(v, _)| v.id.clone()).collect();
+    let ids: Vec<String> = rows_with_excerpt
+        .iter()
+        .map(|(v, _)| v.id.clone())
+        .collect();
     let mut tags_map = load_tags_for_videos(conn, &ids)?;
 
     let mut items = Vec::with_capacity(rows_with_excerpt.len());
@@ -384,7 +412,10 @@ pub fn query_videos(conn: &rusqlite::Connection, q: &ListVideosQuery) -> ApiResu
                         let char_start = field[..pos].chars().count().saturating_sub(30);
                         let slice: String = field.chars().skip(char_start).take(120).collect();
                         let prefix = if char_start > 0 { "…" } else { "" };
-                        map.insert("search_excerpt".to_string(), Value::String(format!("{prefix}{slice}")));
+                        map.insert(
+                            "search_excerpt".to_string(),
+                            Value::String(format!("{prefix}{slice}")),
+                        );
                         break;
                     }
                 }
@@ -420,12 +451,14 @@ async fn video_detail(
     _auth: AuthUser,
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let res = state.db.read(|conn| -> rusqlite::Result<ApiResult<Value>> {
-        match get_video(conn, &video_id, true) {
-            Ok(v) => Ok(Ok(video_json(conn, &v)?)),
-            Err(e) => Ok(Err(e)),
-        }
-    })??;
+    let res = state
+        .db
+        .read(|conn| -> rusqlite::Result<ApiResult<Value>> {
+            match get_video(conn, &video_id, true) {
+                Ok(v) => Ok(Ok(video_json(conn, &v)?)),
+                Err(e) => Ok(Err(e)),
+            }
+        })??;
     Ok(Json(res))
 }
 
@@ -450,12 +483,20 @@ async fn update_video(
     if let Some(r) = body.rating
         && !(0..=5).contains(&r)
     {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "评分须在 0 到 5 之间"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "评分须在 0 到 5 之间",
+        ));
     }
     if let Some(ref t) = body.title {
         let trimmed = t.trim();
         if trimmed.is_empty() || trimmed.chars().count() > 255 {
-            return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "标题无效"));
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "validation_error",
+                "标题无效",
+            ));
         }
     }
     let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<Value>> {
@@ -615,26 +656,28 @@ async fn restore_video(
     _auth: AuthUser,
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<Value>> {
-        let video = match get_video(conn, &video_id, true) {
-            Ok(v) => v,
-            Err(e) => return Ok(Err(e)),
-        };
-        let fid = if folder_exists(conn, video.folder_id)? {
-            video.folder_id
-        } else {
-            None
-        };
-        conn.execute(
-            "UPDATE videos SET deleted_at = NULL, folder_id = ?1 WHERE id = ?2",
-            params![fid, video.id],
-        )?;
-        let refreshed = match get_video(conn, &video.id, false) {
-            Ok(v) => v,
-            Err(e) => return Ok(Err(e)),
-        };
-        Ok(Ok(video_json(conn, &refreshed)?))
-    })??;
+    let res = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<Value>> {
+            let video = match get_video(conn, &video_id, true) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(e)),
+            };
+            let fid = if folder_exists(conn, video.folder_id)? {
+                video.folder_id
+            } else {
+                None
+            };
+            conn.execute(
+                "UPDATE videos SET deleted_at = NULL, folder_id = ?1 WHERE id = ?2",
+                params![fid, video.id],
+            )?;
+            let refreshed = match get_video(conn, &video.id, false) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(e)),
+            };
+            Ok(Ok(video_json(conn, &refreshed)?))
+        })??;
     Ok(Json(res))
 }
 
@@ -672,66 +715,83 @@ async fn batch_videos(
     Json(body): Json<BatchBody>,
 ) -> ApiResult<Json<Value>> {
     if body.ids.is_empty() || body.ids.len() > 1000 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "批量操作视频数量无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "批量操作视频数量无效",
+        ));
     }
     let settings = state.settings.read().expect("settings lock").clone();
-    let updated = state.db.write(|conn| -> rusqlite::Result<ApiResult<usize>> {
-        if body.action == "move" && !folder_exists(conn, body.folder_id)? {
-            return Ok(Err(ApiError::bad_request("文件夹不存在", "folder_not_found")));
-        }
-        let placeholders = vec!["?"; body.ids.len()].join(",");
-        let sql = format!("SELECT {VIDEO_SELECT_COLS} FROM videos WHERE id IN ({placeholders})");
-        let mut stmt = conn.prepare(&sql)?;
-        let rows: Vec<VideoRow> = stmt
-            .query_map(params_from_iter(body.ids.iter()), VideoRow::from_row)?
-            .collect::<rusqlite::Result<_>>()?;
-        drop(stmt);
+    let updated = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<usize>> {
+            if body.action == "move" && !folder_exists(conn, body.folder_id)? {
+                return Ok(Err(ApiError::bad_request(
+                    "文件夹不存在",
+                    "folder_not_found",
+                )));
+            }
+            let placeholders = vec!["?"; body.ids.len()].join(",");
+            let sql =
+                format!("SELECT {VIDEO_SELECT_COLS} FROM videos WHERE id IN ({placeholders})");
+            let mut stmt = conn.prepare(&sql)?;
+            let rows: Vec<VideoRow> = stmt
+                .query_map(params_from_iter(body.ids.iter()), VideoRow::from_row)?
+                .collect::<rusqlite::Result<_>>()?;
+            drop(stmt);
 
-        let now = format_sqlite_dt(Utc::now());
-        let tx = conn.transaction()?;
-        for v in &rows {
-            match body.action.as_str() {
-                "move" => {
-                    tx.execute("UPDATE videos SET folder_id = ?1 WHERE id = ?2", params![body.folder_id, v.id])?;
-                }
-                "delete" => {
-                    if v.deleted_at.is_none() {
-                        tx.execute("UPDATE videos SET deleted_at = ?1 WHERE id = ?2", params![now, v.id])?;
+            let now = format_sqlite_dt(Utc::now());
+            let tx = conn.transaction()?;
+            for v in &rows {
+                match body.action.as_str() {
+                    "move" => {
+                        tx.execute(
+                            "UPDATE videos SET folder_id = ?1 WHERE id = ?2",
+                            params![body.folder_id, v.id],
+                        )?;
+                    }
+                    "delete" => {
+                        if v.deleted_at.is_none() {
+                            tx.execute(
+                                "UPDATE videos SET deleted_at = ?1 WHERE id = ?2",
+                                params![now, v.id],
+                            )?;
+                        }
+                    }
+                    "restore" => {
+                        tx.execute("UPDATE videos SET deleted_at = NULL WHERE id = ?1", [&v.id])?;
+                    }
+                    "purge" => {
+                        delete_video_files(&settings, v);
+                        tx.execute("DELETE FROM videos WHERE id = ?1", [&v.id])?;
+                    }
+                    "add_tags" => {
+                        let mut cur = load_tags_for_videos(&tx, std::slice::from_ref(&v.id))?
+                            .remove(&v.id)
+                            .unwrap_or_default();
+                        cur.extend(body.tags.iter().cloned());
+                        set_video_tags(&tx, &v.id, &cur)?;
+                    }
+                    "remove_tags" => {
+                        let cur = load_tags_for_videos(&tx, std::slice::from_ref(&v.id))?
+                            .remove(&v.id)
+                            .unwrap_or_default();
+                        let next: Vec<String> =
+                            cur.into_iter().filter(|t| !body.tags.contains(t)).collect();
+                        set_video_tags(&tx, &v.id, &next)?;
+                    }
+                    _ => {
+                        return Ok(Err(ApiError::new(
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            "validation_error",
+                            "不支持的批量操作",
+                        )));
                     }
                 }
-                "restore" => {
-                    tx.execute("UPDATE videos SET deleted_at = NULL WHERE id = ?1", [&v.id])?;
-                }
-                "purge" => {
-                    delete_video_files(&settings, v);
-                    tx.execute("DELETE FROM videos WHERE id = ?1", [&v.id])?;
-                }
-                "add_tags" => {
-                    let mut cur = load_tags_for_videos(&tx, std::slice::from_ref(&v.id))?
-                        .remove(&v.id)
-                        .unwrap_or_default();
-                    cur.extend(body.tags.iter().cloned());
-                    set_video_tags(&tx, &v.id, &cur)?;
-                }
-                "remove_tags" => {
-                    let cur = load_tags_for_videos(&tx, std::slice::from_ref(&v.id))?
-                        .remove(&v.id)
-                        .unwrap_or_default();
-                    let next: Vec<String> = cur.into_iter().filter(|t| !body.tags.contains(t)).collect();
-                    set_video_tags(&tx, &v.id, &next)?;
-                }
-                _ => {
-                    return Ok(Err(ApiError::new(
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        "validation_error",
-                        "不支持的批量操作",
-                    )));
-                }
             }
-        }
-        tx.commit()?;
-        Ok(Ok(rows.len()))
-    })??;
+            tx.commit()?;
+            Ok(Ok(rows.len()))
+        })??;
     Ok(Json(json!({ "updated": updated })))
 }
 
@@ -740,43 +800,47 @@ async fn folder_playlist(
     _auth: AuthUser,
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let res = state.db.read(|conn| -> rusqlite::Result<ApiResult<Value>> {
-        let video = match get_video(conn, &video_id, false) {
-            Ok(v) => v,
-            Err(e) => return Ok(Err(e)),
-        };
-        let folder_name: String = match video.folder_id {
-            Some(fid) => conn
-                .query_row("SELECT name FROM folders WHERE id = ?1", [fid], |r| r.get(0))
-                .optional()?
-                .unwrap_or_else(|| "未分类".to_string()),
-            None => "未分类".to_string(),
-        };
-        let rows: Vec<VideoRow> = match video.folder_id {
-            Some(fid) => {
-                let sql = format!(
-                    "SELECT {VIDEO_SELECT_COLS} FROM videos
+    let res = state
+        .db
+        .read(|conn| -> rusqlite::Result<ApiResult<Value>> {
+            let video = match get_video(conn, &video_id, false) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(e)),
+            };
+            let folder_name: String = match video.folder_id {
+                Some(fid) => conn
+                    .query_row("SELECT name FROM folders WHERE id = ?1", [fid], |r| {
+                        r.get(0)
+                    })
+                    .optional()?
+                    .unwrap_or_else(|| "未分类".to_string()),
+                None => "未分类".to_string(),
+            };
+            let rows: Vec<VideoRow> = match video.folder_id {
+                Some(fid) => {
+                    let sql = format!(
+                        "SELECT {VIDEO_SELECT_COLS} FROM videos
                      WHERE folder_id = ?1 AND status = 'ready' AND deleted_at IS NULL
                      ORDER BY created_at ASC, id ASC"
-                );
-                let mut stmt = conn.prepare(&sql)?;
-                stmt.query_map([fid], VideoRow::from_row)?
-                    .collect::<rusqlite::Result<_>>()?
-            }
-            None => {
-                let sql = format!(
-                    "SELECT {VIDEO_SELECT_COLS} FROM videos
+                    );
+                    let mut stmt = conn.prepare(&sql)?;
+                    stmt.query_map([fid], VideoRow::from_row)?
+                        .collect::<rusqlite::Result<_>>()?
+                }
+                None => {
+                    let sql = format!(
+                        "SELECT {VIDEO_SELECT_COLS} FROM videos
                      WHERE folder_id IS NULL AND status = 'ready' AND deleted_at IS NULL
                      ORDER BY created_at ASC, id ASC"
-                );
-                let mut stmt = conn.prepare(&sql)?;
-                stmt.query_map([], VideoRow::from_row)?
-                    .collect::<rusqlite::Result<_>>()?
-            }
-        };
-        let items = videos_json(conn, &rows)?;
-        Ok(Ok(json!({ "name": folder_name, "items": items })))
-    })??;
+                    );
+                    let mut stmt = conn.prepare(&sql)?;
+                    stmt.query_map([], VideoRow::from_row)?
+                        .collect::<rusqlite::Result<_>>()?
+                }
+            };
+            let items = videos_json(conn, &rows)?;
+            Ok(Ok(json!({ "name": folder_name, "items": items })))
+        })??;
     Ok(Json(res))
 }
 
@@ -801,7 +865,9 @@ async fn stream_video(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, true)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, true)))??;
     let path = stream_path(&settings, &video, query.codec.as_deref() == Some("hevc"));
     let mime = guess_video_mime(&path);
     stream_file_response(&path, &headers, mime, "private", None, true).await
@@ -814,7 +880,9 @@ async fn download_video(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, true)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, true)))??;
     let path = settings.resolve_media_path(&video.file_path);
     let ext = path
         .extension()

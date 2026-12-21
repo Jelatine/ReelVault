@@ -13,12 +13,7 @@ use std::{
 use uuid::Uuid;
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-use crate::{
-    VERSION,
-    config::Settings,
-    db::LibraryLock,
-    db::schema::SCHEMA_VERSION,
-};
+use crate::{VERSION, config::Settings, db::LibraryLock, db::schema::SCHEMA_VERSION};
 
 pub fn snapshot_sqlite(src_path: &Path, dst_path: &Path) -> Result<(), String> {
     if !src_path.is_file() {
@@ -31,7 +26,8 @@ pub fn snapshot_sqlite(src_path: &Path, dst_path: &Path) -> Result<(), String> {
     .map_err(|e| format!("无法打开源数据库：{e}"))?;
     let mut dst = Connection::open(dst_path).map_err(|e| format!("无法创建快照文件：{e}"))?;
     {
-        let backup = Backup::new(&src, &mut dst).map_err(|e| format!("无法启动 SQLite 备份：{e}"))?;
+        let backup =
+            Backup::new(&src, &mut dst).map_err(|e| format!("无法启动 SQLite 备份：{e}"))?;
         backup
             .run_to_completion(256, Duration::from_millis(10), None)
             .map_err(|e| format!("SQLite 备份失败：{e}"))?;
@@ -52,12 +48,18 @@ pub fn validate_sqlite(path: &Path) -> Result<String, String> {
         return Err(format!("数据库完整性检查失败：{integrity}"));
     }
     let version: String = conn
-        .query_row("SELECT version_num FROM alembic_version LIMIT 1", [], |r| r.get(0))
+        .query_row("SELECT version_num FROM alembic_version LIMIT 1", [], |r| {
+            r.get(0)
+        })
         .map_err(|_| "数据库迁移版本无效".to_string())?;
     Ok(version)
 }
 
-pub fn create_backup(settings: &Settings, output: Option<PathBuf>, reason: &str) -> Result<PathBuf, String> {
+pub fn create_backup(
+    settings: &Settings,
+    output: Option<PathBuf>,
+    reason: &str,
+) -> Result<PathBuf, String> {
     settings.ensure_dirs().map_err(|e| e.to_string())?;
     let out_path = match output {
         Some(p) => p,
@@ -166,7 +168,9 @@ pub fn restore_backup(archive: &Path, data_dir: &Path, replace: bool) -> Result<
     let rev = validate_sqlite(&staged)?;
     if rev != SCHEMA_VERSION {
         let _ = fs::remove_file(&staged);
-        return Err(format!("不支持的数据库版本：{rev}（期望 {SCHEMA_VERSION}）"));
+        return Err(format!(
+            "不支持的数据库版本：{rev}（期望 {SCHEMA_VERSION}）"
+        ));
     }
 
     // Clear stale sessions/uploads and mark active jobs failed inside staged DB.
@@ -185,7 +189,10 @@ pub fn restore_backup(archive: &Path, data_dir: &Path, replace: bool) -> Result<
         let backup_dir = data_dir.join("backups");
         fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
         let stamp = Utc::now().format("%Y%m%dT%H%M%S");
-        let _ = snapshot_sqlite(&target_db, &backup_dir.join(format!("pre-restore-{stamp}.db")));
+        let _ = snapshot_sqlite(
+            &target_db,
+            &backup_dir.join(format!("pre-restore-{stamp}.db")),
+        );
     }
 
     let _ = fs::remove_file(data_dir.join("reelvault.db-wal"));

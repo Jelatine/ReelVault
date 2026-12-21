@@ -34,10 +34,10 @@ export default function BackupPanel() {
     <Alert title={tr("完整备份与恢复")}>
       <Stack gap="xs">
         <Text size="sm">{tr("完整备份时先停止服务，另行复制数据目录中的 library/、derived/、exports/、assets/，再导出元数据。迁移到另一台机器时先复制这些目录，保持内部路径不变；缺少或损坏的音频素材会阻止恢复。")}</Text>
-        <Text size="sm">{tr("恢复会替换视频库元数据与账号，必须先停止服务。在后端的 Python 环境中执行（已有数据库时追加 --replace）：")}</Text>
-        <Code block>{'python -m reelvault.backup restore --archive /path/backup.zip --data-dir /path/data'}</Code>
+        <Text size="sm">{tr("恢复会替换视频库元数据与账号，必须先停止服务。在终端执行（已有数据库时追加 --replace）：")}</Text>
+        <Code block>{'reelvault backup restore --archive /path/backup.zip --data-dir /path/data'}</Code>
         <Text size="sm">{tr("恢复完成后，用以下配置启动；显式环境变量和 .env 优先于恢复配置。设备会话会失效，需要重新登录，未完成任务需重新提交。")}</Text>
-        <Code block>{'REELVAULT_CONFIG_FILE=/path/data/restored-config.json python -m reelvault'}</Code>
+        <Code block>{'REELVAULT_CONFIG_FILE=/path/data/restored-config.json reelvault'}</Code>
         <Text size="sm">{tr("数据库迁移前自动保存到数据目录 backups/；替换恢复前也会保存一份。请定期复制到其他磁盘。")}</Text>
       </Stack>
     </Alert>

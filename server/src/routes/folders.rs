@@ -19,7 +19,10 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/folders", get(list_folders).post(create_folder))
-        .route("/api/folders/{folder_id}", patch(update_folder).delete(delete_folder))
+        .route(
+            "/api/folders/{folder_id}",
+            patch(update_folder).delete(delete_folder),
+        )
 }
 
 #[derive(Serialize)]
@@ -46,7 +49,10 @@ struct FolderPatch {
     move_flag: bool,
 }
 
-fn get_folder(conn: &rusqlite::Connection, folder_id: i64) -> ApiResult<(i64, String, Option<i64>)> {
+fn get_folder(
+    conn: &rusqlite::Connection,
+    folder_id: i64,
+) -> ApiResult<(i64, String, Option<i64>)> {
     conn.query_row(
         "SELECT id, name, parent_id FROM folders WHERE id = ?1",
         [folder_id],
@@ -81,7 +87,10 @@ fn check_name_conflict(
     if let Some(id) = existing
         && Some(id) != exclude
     {
-        return Err(ApiError::conflict("同名文件夹已存在", "folder_name_conflict"));
+        return Err(ApiError::conflict(
+            "同名文件夹已存在",
+            "folder_name_conflict",
+        ));
     }
     Ok(())
 }
@@ -130,28 +139,30 @@ async fn create_folder(
             "文件夹名称不能为空且不超过 255 字符",
         ));
     }
-    let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<FolderResponse>> {
-        if let Some(pid) = body.parent_id
-            && let Err(e) = get_folder(conn, pid)
-        {
-            return Ok(Err(e));
-        }
-        if let Err(e) = check_name_conflict(conn, &name, body.parent_id, None) {
-            return Ok(Err(e));
-        }
-        let now = format_sqlite_dt(Utc::now());
-        conn.execute(
-            "INSERT INTO folders (name, parent_id, created_at) VALUES (?1, ?2, ?3)",
-            params![name, body.parent_id, now],
-        )?;
-        let id = conn.last_insert_rowid();
-        Ok(Ok(FolderResponse {
-            id,
-            name,
-            parent_id: body.parent_id,
-            count: 0,
-        }))
-    })??;
+    let res = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<FolderResponse>> {
+            if let Some(pid) = body.parent_id
+                && let Err(e) = get_folder(conn, pid)
+            {
+                return Ok(Err(e));
+            }
+            if let Err(e) = check_name_conflict(conn, &name, body.parent_id, None) {
+                return Ok(Err(e));
+            }
+            let now = format_sqlite_dt(Utc::now());
+            conn.execute(
+                "INSERT INTO folders (name, parent_id, created_at) VALUES (?1, ?2, ?3)",
+                params![name, body.parent_id, now],
+            )?;
+            let id = conn.last_insert_rowid();
+            Ok(Ok(FolderResponse {
+                id,
+                name,
+                parent_id: body.parent_id,
+                count: 0,
+            }))
+        })??;
     Ok(Json(res))
 }
 
@@ -162,55 +173,57 @@ async fn update_folder(
     Json(body): Json<FolderPatch>,
 ) -> ApiResult<Json<FolderResponse>> {
     let should_move = body.move_flag || body.move_folder.unwrap_or(false);
-    let res = state.db.write(|conn| -> rusqlite::Result<ApiResult<FolderResponse>> {
-        let (_, cur_name, mut parent_id) = match get_folder(conn, folder_id) {
-            Ok(f) => f,
-            Err(e) => return Ok(Err(e)),
-        };
-        if should_move {
-            let mut cursor = body.parent_id;
-            while let Some(cid) = cursor {
-                if cid == folder_id {
-                    return Ok(Err(ApiError::bad_request(
-                        "不能移动到自身或子文件夹",
-                        "folder_cycle",
-                    )));
+    let res = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<FolderResponse>> {
+            let (_, cur_name, mut parent_id) = match get_folder(conn, folder_id) {
+                Ok(f) => f,
+                Err(e) => return Ok(Err(e)),
+            };
+            if should_move {
+                let mut cursor = body.parent_id;
+                while let Some(cid) = cursor {
+                    if cid == folder_id {
+                        return Ok(Err(ApiError::bad_request(
+                            "不能移动到自身或子文件夹",
+                            "folder_cycle",
+                        )));
+                    }
+                    cursor = match get_folder(conn, cid) {
+                        Ok((_, _, p)) => p,
+                        Err(e) => return Ok(Err(e)),
+                    };
                 }
-                cursor = match get_folder(conn, cid) {
-                    Ok((_, _, p)) => p,
-                    Err(e) => return Ok(Err(e)),
-                };
+                parent_id = body.parent_id;
             }
-            parent_id = body.parent_id;
-        }
-        let next_name = match body.name {
-            Some(n) => {
-                let t = n.trim().to_string();
-                if t.is_empty() || t.chars().count() > 255 {
-                    return Ok(Err(ApiError::new(
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        "validation_error",
-                        "文件夹名称不能为空",
-                    )));
+            let next_name = match body.name {
+                Some(n) => {
+                    let t = n.trim().to_string();
+                    if t.is_empty() || t.chars().count() > 255 {
+                        return Ok(Err(ApiError::new(
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            "validation_error",
+                            "文件夹名称不能为空",
+                        )));
+                    }
+                    t
                 }
-                t
+                None => cur_name,
+            };
+            if let Err(e) = check_name_conflict(conn, &next_name, parent_id, Some(folder_id)) {
+                return Ok(Err(e));
             }
-            None => cur_name,
-        };
-        if let Err(e) = check_name_conflict(conn, &next_name, parent_id, Some(folder_id)) {
-            return Ok(Err(e));
-        }
-        conn.execute(
-            "UPDATE folders SET name = ?1, parent_id = ?2 WHERE id = ?3",
-            params![next_name, parent_id, folder_id],
-        )?;
-        Ok(Ok(FolderResponse {
-            id: folder_id,
-            name: next_name,
-            parent_id,
-            count: 0,
-        }))
-    })??;
+            conn.execute(
+                "UPDATE folders SET name = ?1, parent_id = ?2 WHERE id = ?3",
+                params![next_name, parent_id, folder_id],
+            )?;
+            Ok(Ok(FolderResponse {
+                id: folder_id,
+                name: next_name,
+                parent_id,
+                count: 0,
+            }))
+        })??;
     Ok(Json(res))
 }
 

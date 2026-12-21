@@ -17,19 +17,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
-        with:
-          enable-cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install backend and ffmpeg
+      - name: Build Rust server and install ffmpeg
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-          cd backend
-          uv sync --locked
+          cd server
+          cargo build --locked --release
       - name: Build and test in Chromium
         working-directory: frontend
         run: |
@@ -51,16 +48,10 @@ jobs:
     name: Windows native
     runs-on: windows-latest
     timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
-        with:
-          enable-cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
@@ -68,19 +59,17 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install FFmpeg
         run: choco install ffmpeg --no-progress -y
-      - run: uv sync --locked
-      # Runs alongside e2e, which stays the longest job.
-      - name: Test
-        run: uv run --frozen pytest -q -n 3
+      - name: Test and build Rust server
+        working-directory: server
+        run: |
+          cargo test --locked
+          cargo build --locked --release
       - name: Build frontend
         working-directory: frontend
         run: |
           npm ci
           npm run build
-      - name: Cache native dependencies for offline startup
-        run: uv run --frozen --no-dev --with ../native python -c "import reelvault_native"
       - name: Verify start script in foreground and as a scheduled task
-        working-directory: .
         shell: pwsh
         run: ./deploy/windows/test-start.ps1
 
@@ -109,36 +98,3 @@ jobs:
           done
           docker logs rv
           exit 1
-
-  hevc-playback:
-    timeout-minutes: 20
-    name: On-demand HEVC playback (Chromium)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
-        with:
-          enable-cache: true
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install backend and ffmpeg
-        run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-          cd backend
-          uv sync --locked
-      - name: Install Chromium and build
-        working-directory: frontend
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-          npm run build
-      - name: Verify on-demand HEVC playback in Chromium
-        working-directory: frontend
-        env:
-          REELVAULT_PLAYABLE_EAGER_MAX_MB: "0"
-        run: npm run test:e2e -- playback-cache.spec.ts

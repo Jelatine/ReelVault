@@ -109,7 +109,10 @@ impl JobManager {
     }
 
     pub fn is_running(&self, job_id: &str) -> bool {
-        self.running.lock().expect("running lock").contains_key(job_id)
+        self.running
+            .lock()
+            .expect("running lock")
+            .contains_key(job_id)
     }
 
     pub fn add_log(&self, job_id: &str, level: &str, message: &str) {
@@ -146,7 +149,8 @@ impl JobManager {
                 videos.push(json!({ "id": vid, "title": title, "deleted": deleted }));
             }
         }
-        let fmt_opt = |opt: &Option<String>| opt.as_deref().map(|s| parse_sqlite_dt(s).to_rfc3339());
+        let fmt_opt =
+            |opt: &Option<String>| opt.as_deref().map(|s| parse_sqlite_dt(s).to_rfc3339());
         Ok(json!({
             "id": job.id,
             "kind": job.kind,
@@ -171,7 +175,10 @@ impl JobManager {
     pub fn publish_id(&self, job_id: &str) {
         if let Ok(Some(payload)) = self.db.read(|conn| {
             let sql = format!("SELECT {JOB_SELECT_COLS} FROM jobs WHERE id = ?1");
-            if let Some(job) = conn.query_row(&sql, [job_id], JobRow::from_row).optional()? {
+            if let Some(job) = conn
+                .query_row(&sql, [job_id], JobRow::from_row)
+                .optional()?
+            {
                 Ok(Some(self.describe(conn, &job)?.to_string()))
             } else {
                 Ok(None)
@@ -227,7 +234,10 @@ impl JobManager {
     pub fn pause(&self, job_id: &str) -> ApiResult<JobRow> {
         let job = self.get_job(job_id)?;
         if !matches!(job.status.as_str(), "queued" | "running") {
-            return Err(ApiError::conflict("仅排队或运行中的任务可暂停", "job_pause_conflict"));
+            return Err(ApiError::conflict(
+                "仅排队或运行中的任务可暂停",
+                "job_pause_conflict",
+            ));
         }
         if let Some(ctrl) = self.running.lock().expect("running lock").get(job_id) {
             ctrl.paused.store(true, Ordering::Relaxed);
@@ -246,7 +256,10 @@ impl JobManager {
     pub fn resume(&self, job_id: &str) -> ApiResult<JobRow> {
         let job = self.get_job(job_id)?;
         if job.status != "paused" {
-            return Err(ApiError::conflict("仅已暂停的任务可恢复", "job_resume_conflict"));
+            return Err(ApiError::conflict(
+                "仅已暂停的任务可恢复",
+                "job_resume_conflict",
+            ));
         }
         let is_live = {
             let map = self.running.lock().expect("running lock");
@@ -258,7 +271,11 @@ impl JobManager {
             }
         };
         let next_status = if is_live { "running" } else { "queued" };
-        let next_msg = if is_live { "继续执行" } else { "等待处理" };
+        let next_msg = if is_live {
+            "继续执行"
+        } else {
+            "等待处理"
+        };
         self.db.write(|conn| {
             conn.execute(
                 "UPDATE jobs SET status = ?1, message = ?2 WHERE id = ?3",

@@ -3,8 +3,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths: &sources
-      - 'backend/**'
-      - 'native/**'
+      - 'server/**'
       - 'Makefile'
       - '.github/workflows/backend.yml'
   push:
@@ -16,36 +15,17 @@ concurrency:
   group: backend-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  python:
+  rust:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     defaults:
       run:
-        working-directory: backend
+        working-directory: server
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: uv sync --locked
-      - run: .venv/bin/ruff check . && .venv/bin/ruff format --check .
-      - run: .venv/bin/mypy reelvault
-      - run: .venv/bin/pytest -q -n 3
-  native:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: cd backend && uv sync --locked
-      - run: cd native && cargo fmt --check && cargo clippy --locked -- -D warnings
-      - run: cd native && cargo fetch --locked && uvx maturin==1.16.0 --version
-      - run: make native
-      - run: |
-          cd backend
-          .venv/bin/python -c 'import reelvault_native'
-          .venv/bin/pytest -q tests/test_timing.py tests/test_integrity.py
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

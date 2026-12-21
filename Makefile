@@ -1,52 +1,43 @@
-.PHONY: install native native-test dev backend frontend test lint build docker package clean
+.PHONY: install dev test lint build docker package clean
 
-VERSION ?= $(shell cd backend && uv run --offline --quiet python -c "import reelvault; print(reelvault.__version__)" 2>/dev/null)
+VERSION ?= $(shell sed -n 's/^version = "\([^"]*\)"/\1/p' server/Cargo.toml | head -n 1)
 
 install:
-	cd backend && uv sync --offline
-	cd frontend && npm ci --offline --no-audit
+	cd server && cargo fetch --locked
+	cd frontend && npm ci --no-audit
 
-native:
-	cd native && CARGO_NET_OFFLINE=true uvx --offline maturin==1.16.0 build --locked --release -i ../backend/.venv/bin/python
-	uv pip install --python backend/.venv/bin/python --reinstall --no-index --find-links native/target/wheels reelvault-native==0.2.0
-
-native-test: native
-	cd backend && .venv/bin/python -c 'import reelvault_native' && .venv/bin/pytest -q tests/test_timing.py tests/test_media_server.py
-	cd backend && .venv/bin/python -m benchmarks.native_timing
-
-# Backend on :34123 and Vite dev server (proxying /api) on :5173
+# Rust server on :34123 and Vite dev server (proxying /api) on :5173
 dev:
 	@trap 'kill 0' INT; \
-	(cd backend && REELVAULT_DATA_DIR=../data uv run --offline python -m reelvault) & \
+	(cd server && REELVAULT_DATA_DIR=../data REELVAULT_STATIC_DIR=../frontend/dist cargo run) & \
 	(cd frontend && npm run dev) & \
 	wait
 
 test:
-	cd backend && uv run --offline pytest
+	cd server && cargo test
 	cd frontend && npm test
 
 lint:
-	cd backend && uv run --offline ruff check . && uv run --offline ruff format --check . && uv run --offline mypy reelvault
-	cd frontend && npm run lint && npm run typecheck
+	cd server && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+	cd frontend && npm run lint && npm run i18n:check && npm run typecheck
 
 build:
 	cd frontend && npm run build
-	rm -rf backend/reelvault/static && cp -r frontend/dist backend/reelvault/static
+	cd server && cargo build --release
 
 docker:
 	docker build -t reelvault:dev .
 
-# Release archive for Ubuntu installs: dist/reelvault-<version>.tar.gz
+# Self-contained release archive: single compiled binary + frontend static + bundled CJK font
 package: build
-	rm -rf dist/reelvault-$(VERSION) && mkdir -p dist/reelvault-$(VERSION)/backend
-	cp -r backend/reelvault backend/pyproject.toml backend/uv.lock backend/.python-version dist/reelvault-$(VERSION)/backend/
-	mkdir -p dist/reelvault-$(VERSION)/native
-	cp -r native/src native/Cargo.toml native/Cargo.lock native/pyproject.toml dist/reelvault-$(VERSION)/native/
+	rm -rf dist/reelvault-$(VERSION) && mkdir -p dist/reelvault-$(VERSION)
+	cp server/target/release/reelvault dist/reelvault-$(VERSION)/reelvault
+	cp -r frontend/dist dist/reelvault-$(VERSION)/static
+	cp -r server/resources dist/reelvault-$(VERSION)/resources
 	cp -r deploy README.md LICENSE docker-compose.yml dist/reelvault-$(VERSION)/
-	find dist/reelvault-$(VERSION) -name __pycache__ -type d -prune -exec rm -rf {} +
 	find dist/reelvault-$(VERSION) -name '._*' -delete
 	COPYFILE_DISABLE=1 tar -C dist -czf dist/reelvault-$(VERSION).tar.gz reelvault-$(VERSION)
 	cd dist && shasum -a 256 reelvault-$(VERSION).tar.gz > reelvault-$(VERSION).tar.gz.sha256
 
 clean:
-	rm -rf dist frontend/dist backend/reelvault/static
+	rm -rf dist frontend/dist server/target

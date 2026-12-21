@@ -36,7 +36,12 @@ async fn dashboard(
     Query(query): Query<DashboardQuery>,
 ) -> ApiResult<impl IntoResponse> {
     let limit = query.limit.clamp(1, 24);
-    let data_dir = state.settings.read().expect("settings lock").data_dir.clone();
+    let data_dir = state
+        .settings
+        .read()
+        .expect("settings lock")
+        .data_dir
+        .clone();
     let total_disk = fs2::total_space(&data_dir).unwrap_or(0);
     let free_disk = fs2::available_space(&data_dir).unwrap_or(0);
     let used_disk = total_disk.saturating_sub(free_disk);
@@ -56,7 +61,8 @@ async fn dashboard(
                 Ok((VideoRow::from_row(r)?, r.get(37)?, r.get(38)?))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let watching_ids: Vec<String> = watching_rows.iter().map(|(v, _, _)| v.id.clone()).collect();
+        let watching_ids: Vec<String> =
+            watching_rows.iter().map(|(v, _, _)| v.id.clone()).collect();
         let mut watching_tags = load_tags_for_videos(conn, &watching_ids)?;
         let continue_watching: Vec<Value> = watching_rows
             .into_iter()
@@ -100,11 +106,10 @@ async fn dashboard(
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let hls_size: i64 = conn.query_row(
-            "SELECT COALESCE(SUM(size), 0) FROM hls_packages",
-            [],
-            |r| r.get(0),
-        )?;
+        let hls_size: i64 =
+            conn.query_row("SELECT COALESCE(SUM(size), 0) FROM hls_packages", [], |r| {
+                r.get(0)
+            })?;
 
         Ok(json!({
             "continue_watching": continue_watching,

@@ -28,52 +28,144 @@ impl Default for OutputOptions {
     }
 }
 
-fn default_mode_new() -> String { "new".into() }
-fn default_crf_20() -> u8 { 20 }
-fn default_crf_21() -> u8 { 21 }
-fn default_angle_90() -> i64 { 90 }
-fn default_none() -> String { "none".into() }
-fn default_auto() -> String { "auto".into() }
-fn default_precise() -> String { "precise".into() }
-fn default_h264() -> String { "h264".into() }
-fn default_medium() -> String { "medium".into() }
-fn default_mp4() -> String { "mp4".into() }
-fn default_mp3() -> String { "mp3".into() }
-fn default_gif() -> String { "gif".into() }
-fn default_adjust() -> String { "adjust".into() }
-fn default_text() -> String { "text".into() }
-fn default_bottom_right() -> String { "bottom-right".into() }
-fn default_white() -> String { "#ffffff".into() }
-fn default_black() -> String { "#000000".into() }
-fn default_sierra() -> String { "sierra2_4a".into() }
-fn default_reverse() -> String { "reverse".into() }
-fn default_pip() -> String { "pip".into() }
-fn default_contain() -> String { "contain".into() }
-fn default_first() -> String { "first".into() }
-fn default_source() -> String { "source".into() }
-fn default_true() -> bool { true }
-fn default_0_5() -> f64 { 0.5 }
-fn default_1_0() -> f64 { 1.0 }
-fn default_2_0() -> f64 { 2.0 }
-fn default_128() -> u32 { 128 }
-fn default_neg12() -> f64 { -12.0 }
-fn default_neg16() -> f64 { -16.0 }
-fn default_12() -> u32 { 12 }
-fn default_480() -> u32 { 480 }
-fn default_256() -> u32 { 256 }
-fn default_80() -> u32 { 80 }
-fn default_50_f() -> f64 { 50.0 }
-fn default_2_f() -> f64 { 2.0 }
-fn default_0_65() -> f64 { 0.65 }
-fn default_20_f() -> f64 { 20.0 }
-fn default_32_u() -> u32 { 32 }
-fn default_2_u() -> u32 { 2 }
-fn default_5_u() -> u32 { 5 }
-fn default_15_u() -> u32 { 15 }
-fn default_1280() -> u32 { 1280 }
-fn default_720() -> u32 { 720 }
-fn default_30_f() -> f64 { 30.0 }
-fn default_98_f() -> f64 { 98.0 }
+fn default_mode_new() -> String {
+    "new".into()
+}
+fn default_crf_20() -> u8 {
+    20
+}
+fn default_crf_21() -> u8 {
+    21
+}
+fn default_angle_90() -> i64 {
+    90
+}
+fn default_none() -> String {
+    "none".into()
+}
+fn default_auto() -> String {
+    "auto".into()
+}
+fn default_precise() -> String {
+    "precise".into()
+}
+fn default_h264() -> String {
+    "h264".into()
+}
+fn default_medium() -> String {
+    "medium".into()
+}
+fn default_mp4() -> String {
+    "mp4".into()
+}
+fn default_mp3() -> String {
+    "mp3".into()
+}
+fn default_gif() -> String {
+    "gif".into()
+}
+fn default_adjust() -> String {
+    "adjust".into()
+}
+fn default_text() -> String {
+    "text".into()
+}
+fn default_bottom_right() -> String {
+    "bottom-right".into()
+}
+fn default_white() -> String {
+    "#ffffff".into()
+}
+fn default_black() -> String {
+    "#000000".into()
+}
+fn default_sierra() -> String {
+    "sierra2_4a".into()
+}
+fn default_reverse() -> String {
+    "reverse".into()
+}
+fn default_pip() -> String {
+    "pip".into()
+}
+fn default_contain() -> String {
+    "contain".into()
+}
+fn default_first() -> String {
+    "first".into()
+}
+fn default_source() -> String {
+    "source".into()
+}
+fn default_true() -> bool {
+    true
+}
+fn default_0_5() -> f64 {
+    0.5
+}
+fn default_1_0() -> f64 {
+    1.0
+}
+fn default_2_0() -> f64 {
+    2.0
+}
+fn default_128() -> u32 {
+    128
+}
+fn default_neg12() -> f64 {
+    -12.0
+}
+fn default_neg16() -> f64 {
+    -16.0
+}
+fn default_12() -> u32 {
+    12
+}
+fn default_480() -> u32 {
+    480
+}
+fn default_256() -> u32 {
+    256
+}
+fn default_80() -> u32 {
+    80
+}
+fn default_50_f() -> f64 {
+    50.0
+}
+fn default_2_f() -> f64 {
+    2.0
+}
+fn default_0_65() -> f64 {
+    0.65
+}
+fn default_20_f() -> f64 {
+    20.0
+}
+fn default_32_u() -> u32 {
+    32
+}
+fn default_2_u() -> u32 {
+    2
+}
+fn default_5_u() -> u32 {
+    5
+}
+fn default_15_u() -> u32 {
+    15
+}
+fn default_1280() -> u32 {
+    1280
+}
+fn default_720() -> u32 {
+    720
+}
+fn default_30_f() -> f64 {
+    30.0
+}
+fn default_98_f() -> f64 {
+    98.0
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RotateParams {
@@ -410,7 +502,11 @@ impl EditOp {
                     return Err("剪辑片段数量须在 1 到 50 之间".into());
                 }
                 for seg in segments {
-                    if !seg.start.is_finite() || !seg.end.is_finite() || seg.start < 0.0 || seg.end <= seg.start {
+                    if !seg.start.is_finite()
+                        || !seg.end.is_finite()
+                        || seg.start < 0.0
+                        || seg.end <= seg.start
+                    {
                         return Err("结束时间必须大于开始时间".into());
                     }
                 }
@@ -423,7 +519,12 @@ impl EditOp {
                     return Err("请选择旋转角度或翻转方向".into());
                 }
             }
-            Self::Merge { video_ids, mode, transition, .. } => {
+            Self::Merge {
+                video_ids,
+                mode,
+                transition,
+                ..
+            } => {
                 if video_ids.len() < 2 || video_ids.len() > 50 {
                     return Err("合并需要 2 到 50 个视频".into());
                 }
@@ -446,7 +547,12 @@ impl EditOp {
                     return Err("动图片段结束时间必须大于开始时间".into());
                 }
             }
-            Self::Composite { video_ids, width, height, .. } => {
+            Self::Composite {
+                video_ids,
+                width,
+                height,
+                ..
+            } => {
                 if video_ids.len() < 2 || video_ids.len() > 9 {
                     return Err("拼接需要 2 到 9 个视频".into());
                 }

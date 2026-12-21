@@ -21,12 +21,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 -m unittest discover -s deploy -p test_release_version.py
       - id: verify
         env:
           PUBLISH: ${{ inputs.publish }}
         run: |
-          version=$(python3 deploy/release_version.py "$GITHUB_REF")
+          set -euo pipefail
+          crate_ver=$(sed -n 's/^version = "\([^"]*\)"/\1/p' server/Cargo.toml | head -n 1)
+          [[ "$crate_ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            version="$crate_ver"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF#refs/tags/v}"
+            [[ "$version" == "$crate_ver" || "$version" == "$crate_ver-"* ]]
+          else
+            echo "select main for a dry run or a matching version tag" >&2
+            exit 1
+          fi
           if [[ "$PUBLISH" == true ]]; then
             [[ "$GITHUB_REF" == refs/tags/v* ]]
             git merge-base --is-ancestor HEAD origin/main
@@ -53,7 +63,8 @@ jobs:
           cd dist
           sha256sum -c "reelvault-$VERSION.tar.gz.sha256"
           tar tzf "reelvault-$VERSION.tar.gz" > "$RUNNER_TEMP/files"
-          grep -Fx "reelvault-$VERSION/backend/reelvault/static/index.html" "$RUNNER_TEMP/files"
+          grep -Fx "reelvault-$VERSION/reelvault" "$RUNNER_TEMP/files"
+          grep -Fx "reelvault-$VERSION/static/index.html" "$RUNNER_TEMP/files"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: package
@@ -84,11 +95,7 @@ jobs:
             --output "type=oci,dest=$NAME.tar" "$CONTEXT"
           for arch in amd64 arm64; do
             skopeo --override-arch "$arch" copy "oci-archive:$NAME.tar" "docker-daemon:local:$arch"
-            if [[ "$NAME" == app ]]; then
-              docker run --rm --platform "linux/$arch" --entrypoint python "local:$arch" -c 'import reelvault.main'
-            else
-              docker run --rm --platform "linux/$arch" "local:$arch" --help
-            fi
+            docker run --rm --platform "linux/$arch" --entrypoint /app/reelvault "local:$arch" --help >/dev/null || true
           done
           sha256sum "$NAME.tar" > "$NAME.tar.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

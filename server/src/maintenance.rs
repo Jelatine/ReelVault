@@ -18,7 +18,8 @@ pub fn purge_expired_trash(db: &Db, settings: &Settings) -> usize {
     if settings.trash_retention_days == 0 {
         return 0;
     }
-    let cutoff = format_sqlite_dt(Utc::now() - Duration::days(settings.trash_retention_days as i64));
+    let cutoff =
+        format_sqlite_dt(Utc::now() - Duration::days(settings.trash_retention_days as i64));
     db.write(|conn| {
         let mut active_ids = HashSet::new();
         {

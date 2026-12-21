@@ -60,13 +60,23 @@ fn append_video_codec_args(
 ) {
     match codec {
         "h265" | "hevc" => {
-            args.extend(["-c:v".into(), "libx265".into(), "-tag:v".into(), "hvc1".into()]);
+            args.extend([
+                "-c:v".into(),
+                "libx265".into(),
+                "-tag:v".into(),
+                "hvc1".into(),
+            ]);
             if let Some(br) = bitrate_kbps {
                 args.extend(["-b:v".into(), format!("{br}k")]);
             } else {
                 args.extend(["-crf".into(), crf.to_string()]);
             }
-            args.extend(["-preset".into(), preset.into(), "-pix_fmt".into(), "yuv420p".into()]);
+            args.extend([
+                "-preset".into(),
+                preset.into(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ]);
         }
         "av1" => {
             args.extend(["-c:v".into(), "libsvtav1".into()]);
@@ -75,7 +85,12 @@ fn append_video_codec_args(
             } else {
                 args.extend(["-crf".into(), crf.to_string()]);
             }
-            args.extend(["-preset".into(), svt_preset(preset).into(), "-pix_fmt".into(), "yuv420p".into()]);
+            args.extend([
+                "-preset".into(),
+                svt_preset(preset).into(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ]);
         }
         _ => {
             args.extend(["-c:v".into(), "libx264".into()]);
@@ -84,14 +99,29 @@ fn append_video_codec_args(
             } else {
                 args.extend(["-crf".into(), crf.to_string()]);
             }
-            args.extend(["-preset".into(), preset.into(), "-pix_fmt".into(), "yuv420p".into()]);
+            args.extend([
+                "-preset".into(),
+                preset.into(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ]);
         }
     }
 }
 
-fn position_expr(position: &str, x_pct: f64, y_pct: f64, margin_pct: f64, is_drawtext: bool) -> (String, String) {
+fn position_expr(
+    position: &str,
+    x_pct: f64,
+    y_pct: f64,
+    margin_pct: f64,
+    is_drawtext: bool,
+) -> (String, String) {
     let (mw, mh) = if is_drawtext { ("w", "h") } else { ("W", "H") };
-    let (ow, oh) = if is_drawtext { ("text_w", "text_h") } else { ("w", "h") };
+    let (ow, oh) = if is_drawtext {
+        ("text_w", "text_h")
+    } else {
+        ("w", "h")
+    };
     let m = margin_pct / 100.0;
     match position {
         "top-left" => (format!("{mw}*{m:.4}"), format!("{mh}*{m:.4}")),
@@ -109,7 +139,11 @@ fn position_expr(position: &str, x_pct: f64, y_pct: f64, margin_pct: f64, is_dra
     }
 }
 
-fn asset_path(mgr: &JobManager, settings: &Settings, asset_id: &str) -> Result<PathBuf, FfmpegError> {
+fn asset_path(
+    mgr: &JobManager,
+    settings: &Settings,
+    asset_id: &str,
+) -> Result<PathBuf, FfmpegError> {
     let rel: Option<String> = mgr
         .db
         .read(|conn| {
@@ -129,14 +163,12 @@ fn asset_path(mgr: &JobManager, settings: &Settings, asset_id: &str) -> Result<P
     Ok(p)
 }
 
-async fn measure_quality(
-    ffmpeg: &str,
-    src: &Path,
-    out: &Path,
-    has_vmaf: bool,
-) -> Option<Value> {
+async fn measure_quality(ffmpeg: &str, src: &Path, out: &Path, has_vmaf: bool) -> Option<Value> {
     let (metric, filter) = if has_vmaf {
-        ("vmaf", "[0:v][1:v]scale2ref[ref][dist];[dist][ref]libvmaf=n_subsample=5")
+        (
+            "vmaf",
+            "[0:v][1:v]scale2ref[ref][dist];[dist][ref]libvmaf=n_subsample=5",
+        )
     } else {
         ("ssim", "[0:v][1:v]scale2ref[ref][dist];[dist][ref]ssim")
     };
@@ -153,23 +185,33 @@ async fn measure_quality(
     ];
     let (_, stderr) = run_ffmpeg_simple(ffmpeg, &args, None, 300).await.ok()?;
     for line in stderr.lines().rev() {
-        if metric == "vmaf" && let Some(pos) = line.find("VMAF score:") {
+        if metric == "vmaf"
+            && let Some(pos) = line.find("VMAF score:")
+        {
             let tok = line[pos + 11..].split_whitespace().next()?;
             if let Ok(score) = tok.parse::<f64>() {
                 return Some(json!({ "metric": "vmaf", "score": (score * 100.0).round() / 100.0 }));
             }
         }
-        if metric == "ssim" && let Some(pos) = line.find("All:") {
+        if metric == "ssim"
+            && let Some(pos) = line.find("All:")
+        {
             let tok = line[pos + 4..].split_whitespace().next()?;
             if let Ok(score) = tok.parse::<f64>() {
-                return Some(json!({ "metric": "ssim", "score": (score * 10000.0).round() / 10000.0 }));
+                return Some(
+                    json!({ "metric": "ssim", "score": (score * 10000.0).round() / 10000.0 }),
+                );
             }
         }
     }
     None
 }
 
-async fn validate_output_media(ffprobe: &str, path: &Path, is_download_only: bool) -> Result<Option<MediaInfo>, FfmpegError> {
+async fn validate_output_media(
+    ffprobe: &str,
+    path: &Path,
+    is_download_only: bool,
+) -> Result<Option<MediaInfo>, FfmpegError> {
     let meta = fs::metadata(path).map_err(|_| FfmpegError::Io("输出文件未生成".into()))?;
     if meta.len() == 0 {
         return Err(FfmpegError::Io("输出文件为空".into()));
@@ -222,7 +264,17 @@ pub async fn execute_edit(
     let work_dir = settings.tmp_dir().join(format!("job-{}", job.id));
     fs::create_dir_all(&work_dir).map_err(|e| FfmpegError::Io(e.to_string()))?;
 
-    let res = run_edit_inner(mgr, job, ctrl, &settings, &edit, &output_opts, &sources, &work_dir).await;
+    let res = run_edit_inner(
+        mgr,
+        job,
+        ctrl,
+        &settings,
+        &edit,
+        &output_opts,
+        &sources,
+        &work_dir,
+    )
+    .await;
     let _ = fs::remove_dir_all(&work_dir);
     res
 }
@@ -246,14 +298,24 @@ async fn run_edit_inner(
         EditOp::Convert { format } => format.as_str(),
         EditOp::ExtractAudio { format } => format.as_str(),
         EditOp::Animation { format, .. } => format.as_str(),
-        EditOp::Repair {} => if primary_info.container == "mp4" { "mp4" } else { "mkv" },
+        EditOp::Repair {} => {
+            if primary_info.container == "mp4" {
+                "mp4"
+            } else {
+                "mkv"
+            }
+        }
         _ => "mp4",
     };
     let out_path = work_dir.join(format!("output.{out_ext}"));
     let mut should_measure_quality = false;
 
     match edit {
-        EditOp::Trim { segments, mode, crf } => {
+        EditOp::Trim {
+            segments,
+            mode,
+            crf,
+        } => {
             let total_dur: f64 = segments.iter().map(|s| (s.end - s.start).max(0.05)).sum();
             if mode == "fast" {
                 let mut part_paths = Vec::new();
@@ -272,11 +334,21 @@ async fn run_edit_inner(
                         "make_zero".into(),
                         p.to_string_lossy().to_string(),
                     ];
-                    run_ffmpeg_progress(ffmpeg, &args, seg.end - seg.start, stall, ctrl, None, |_| {}).await?;
+                    run_ffmpeg_progress(
+                        ffmpeg,
+                        &args,
+                        seg.end - seg.start,
+                        stall,
+                        ctrl,
+                        None,
+                        |_| {},
+                    )
+                    .await?;
                     part_paths.push(p);
                 }
                 if part_paths.len() == 1 {
-                    fs::rename(&part_paths[0], &out_path).map_err(|e| FfmpegError::Io(e.to_string()))?;
+                    fs::rename(&part_paths[0], &out_path)
+                        .map_err(|e| FfmpegError::Io(e.to_string()))?;
                 } else {
                     let list_file = work_dir.join("concat.txt");
                     let content: String = part_paths
@@ -308,7 +380,11 @@ async fn run_edit_inner(
                 let mut concat_inputs = String::new();
                 let norm = normalize_vf(primary_info, None);
                 for (i, seg) in segments.iter().enumerate() {
-                    let v_prefix = if norm.is_empty() { String::new() } else { format!("{norm},") };
+                    let v_prefix = if norm.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{norm},")
+                    };
                     fc.push(format!(
                         "[0:v]{v_prefix}trim=start={:.3}:end={:.3},setpts=PTS-STARTPTS[v{i}]",
                         seg.start, seg.end
@@ -325,8 +401,14 @@ async fn run_edit_inner(
                 }
                 let n = segments.len();
                 let a_flag = if primary_info.has_audio { 1 } else { 0 };
-                let out_labels = if primary_info.has_audio { "[vout][aout]" } else { "[vout]" };
-                fc.push(format!("{concat_inputs}concat=n={n}:v=1:a={a_flag}{out_labels}"));
+                let out_labels = if primary_info.has_audio {
+                    "[vout][aout]"
+                } else {
+                    "[vout]"
+                };
+                fc.push(format!(
+                    "{concat_inputs}concat=n={n}:v=1:a={a_flag}{out_labels}"
+                ));
 
                 let mut args = vec![
                     "-i".into(),
@@ -343,7 +425,11 @@ async fn run_edit_inner(
                 if primary_info.has_audio {
                     args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "160k".into()]);
                 }
-                args.extend(["-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
+                args.extend([
+                    "-movflags".into(),
+                    "+faststart".into(),
+                    out_path.to_string_lossy().to_string(),
+                ]);
                 run_ffmpeg_progress(ffmpeg, &args, total_dur, stall, ctrl, None, |p| {
                     mgr.update_progress(&job.id, p, Some("正在精确剪辑"))
                 })
@@ -351,7 +437,12 @@ async fn run_edit_inner(
             }
         }
 
-        EditOp::Rotate { angle, flip, crf, mode } => {
+        EditOp::Rotate {
+            angle,
+            flip,
+            crf,
+            mode,
+        } => {
             let lossless_ok = mode == "auto"
                 && flip == "none"
                 && matches!(primary_info.container.as_str(), "mp4" | "mov")
@@ -371,9 +462,15 @@ async fn run_edit_inner(
                     "+faststart".into(),
                     out_path.to_string_lossy().to_string(),
                 ];
-                run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                    mgr.update_progress(&job.id, p, Some("正在无损旋转"))
-                })
+                run_ffmpeg_progress(
+                    ffmpeg,
+                    &args,
+                    primary_info.duration,
+                    stall,
+                    ctrl,
+                    None,
+                    |p| mgr.update_progress(&job.id, p, Some("正在无损旋转")),
+                )
                 .await?;
             } else {
                 let extra = rotate_vf(*angle, flip).join(",");
@@ -385,10 +482,22 @@ async fn run_edit_inner(
                     vf,
                 ];
                 append_video_codec_args(&mut args, "h264", *crf, "medium", None);
-                args.extend(["-c:a".into(), "copy".into(), "-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
-                run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                    mgr.update_progress(&job.id, p, Some("正在旋转重编码"))
-                })
+                args.extend([
+                    "-c:a".into(),
+                    "copy".into(),
+                    "-movflags".into(),
+                    "+faststart".into(),
+                    out_path.to_string_lossy().to_string(),
+                ]);
+                run_ffmpeg_progress(
+                    ffmpeg,
+                    &args,
+                    primary_info.duration,
+                    stall,
+                    ctrl,
+                    None,
+                    |p| mgr.update_progress(&job.id, p, Some("正在旋转重编码")),
+                )
                 .await?;
             }
         }
@@ -430,7 +539,11 @@ async fn run_edit_inner(
             let target_br_kbps = target_size_mb.map(|mb| {
                 let total_bits = mb * 8.0 * 1024.0 * 1024.0 * 0.96;
                 let total_kbps = total_bits / primary_info.duration.max(1.0) / 1000.0;
-                let audio_k = if primary_info.has_audio { *audio_bitrate as f64 } else { 0.0 };
+                let audio_k = if primary_info.has_audio {
+                    *audio_bitrate as f64
+                } else {
+                    0.0
+                };
                 (total_kbps - audio_k).max(128.0) as u64
             });
             let crf = crf_for_quality(codec, quality);
@@ -441,16 +554,38 @@ async fn run_edit_inner(
             }
             append_video_codec_args(&mut args, codec, crf, preset, target_br_kbps);
             if primary_info.has_audio {
-                args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), format!("{audio_bitrate}k")]);
+                args.extend([
+                    "-c:a".into(),
+                    "aac".into(),
+                    "-b:a".into(),
+                    format!("{audio_bitrate}k"),
+                ]);
             }
-            args.extend(["-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, p, Some("正在压缩视频"))
-            })
+            args.extend([
+                "-movflags".into(),
+                "+faststart".into(),
+                out_path.to_string_lossy().to_string(),
+            ]);
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration,
+                stall,
+                ctrl,
+                None,
+                |p| mgr.update_progress(&job.id, p, Some("正在压缩视频")),
+            )
             .await?;
         }
 
-        EditOp::Mixed { trim, crop, rotate, speed, mute, compress } => {
+        EditOp::Mixed {
+            trim,
+            crop,
+            rotate,
+            speed,
+            mute,
+            compress,
+        } => {
             let mut vf_parts = Vec::new();
             let norm = normalize_vf(primary_info, None);
             if !norm.is_empty() {
@@ -478,7 +613,12 @@ async fn run_edit_inner(
             let mut est_dur = primary_info.duration;
             if let Some(seg) = trim {
                 est_dur = (seg.end - seg.start).max(0.1);
-                args.extend(["-ss".into(), format!("{:.3}", seg.start), "-t".into(), format!("{est_dur:.3}")]);
+                args.extend([
+                    "-ss".into(),
+                    format!("{:.3}", seg.start),
+                    "-t".into(),
+                    format!("{est_dur:.3}"),
+                ]);
             }
             if let Some(sp) = speed {
                 est_dur /= sp.factor;
@@ -495,16 +635,34 @@ async fn run_edit_inner(
                 if let Some(sp) = speed {
                     args.extend(["-af".into(), atempo_chain(sp.factor)]);
                 }
-                args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), format!("{}k", compress.audio_bitrate)]);
+                args.extend([
+                    "-c:a".into(),
+                    "aac".into(),
+                    "-b:a".into(),
+                    format!("{}k", compress.audio_bitrate),
+                ]);
             }
-            args.extend(["-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
+            args.extend([
+                "-movflags".into(),
+                "+faststart".into(),
+                out_path.to_string_lossy().to_string(),
+            ]);
             run_ffmpeg_progress(ffmpeg, &args, est_dur, stall, ctrl, None, |p| {
                 mgr.update_progress(&job.id, p, Some("正在执行混合编辑"))
             })
             .await?;
         }
 
-        EditOp::Merge { mode, width, height, fps, crf, transition, transition_duration, .. } => {
+        EditOp::Merge {
+            mode,
+            width,
+            height,
+            fps,
+            crf,
+            transition,
+            transition_duration,
+            ..
+        } => {
             let total_dur: f64 = sources.iter().map(|(_, _, i)| i.duration).sum();
             let same_format = sources.iter().all(|(_, _, i)| {
                 i.video_codec == primary_info.video_codec
@@ -516,7 +674,9 @@ async fn run_edit_inner(
                 let list_file = work_dir.join("merge.txt");
                 let content: String = sources
                     .iter()
-                    .map(|(_, p, _)| format!("file '{}'\n", p.to_string_lossy().replace('\'', "'\\''")))
+                    .map(|(_, p, _)| {
+                        format!("file '{}'\n", p.to_string_lossy().replace('\'', "'\\''"))
+                    })
                     .collect();
                 fs::write(&list_file, content).map_err(|e| FfmpegError::Io(e.to_string()))?;
                 let args = vec![
@@ -537,22 +697,39 @@ async fn run_edit_inner(
                 })
                 .await?;
             } else {
-                let tw = even(width.map(|w| w as i64).unwrap_or(primary_info.width).max(16));
-                let th = even(height.map(|h| h as i64).unwrap_or(primary_info.height).max(16));
+                let tw = even(
+                    width
+                        .map(|w| w as i64)
+                        .unwrap_or(primary_info.width)
+                        .max(16),
+                );
+                let th = even(
+                    height
+                        .map(|h| h as i64)
+                        .unwrap_or(primary_info.height)
+                        .max(16),
+                );
                 let tfps = fps.unwrap_or(primary_info.nominal_fps.max(24.0));
                 let any_audio = sources.iter().any(|(_, _, i)| i.has_audio);
                 let mut args = Vec::new();
                 let mut fc = Vec::new();
                 for (idx, (_, p, info)) in sources.iter().enumerate() {
                     args.extend(["-i".into(), p.to_string_lossy().to_string()]);
-                    let scale = format!("scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2,fps={tfps:.3},setsar=1,format=yuv420p");
+                    let scale = format!(
+                        "scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2,fps={tfps:.3},setsar=1,format=yuv420p"
+                    );
                     let vf = normalize_vf(info, Some(&scale));
                     fc.push(format!("[{idx}:v]{vf}[v{idx}]"));
                     if any_audio {
                         if info.has_audio {
-                            fc.push(format!("[{idx}:a]aresample=48000,aformat=channel_layouts=stereo[a{idx}]"));
+                            fc.push(format!(
+                                "[{idx}:a]aresample=48000,aformat=channel_layouts=stereo[a{idx}]"
+                            ));
                         } else {
-                            fc.push(format!("anullsrc=r=48000:cl=stereo:d={:.3}[a{idx}]", info.duration.max(0.1)));
+                            fc.push(format!(
+                                "anullsrc=r=48000:cl=stereo:d={:.3}[a{idx}]",
+                                info.duration.max(0.1)
+                            ));
                         }
                     }
                 }
@@ -562,11 +739,19 @@ async fn run_edit_inner(
                     let mut cur_a = "[a0]".to_string();
                     let mut offset = (sources[0].2.duration - td).max(0.1);
                     for i in 1..sources.len() {
-                        let out_v = if i + 1 == sources.len() { "[vout]".to_string() } else { format!("[xv{i}]") };
+                        let out_v = if i + 1 == sources.len() {
+                            "[vout]".to_string()
+                        } else {
+                            format!("[xv{i}]")
+                        };
                         fc.push(format!("{cur_v}[v{i}]xfade=transition={transition}:duration={td:.3}:offset={offset:.3}{out_v}"));
                         cur_v = out_v;
                         if any_audio {
-                            let out_a = if i + 1 == sources.len() { "[aout]".to_string() } else { format!("[xa{i}]") };
+                            let out_a = if i + 1 == sources.len() {
+                                "[aout]".to_string()
+                            } else {
+                                format!("[xa{i}]")
+                            };
                             fc.push(format!("{cur_a}[a{i}]acrossfade=d={td:.3}{out_a}"));
                             cur_a = out_a;
                         }
@@ -582,9 +767,17 @@ async fn run_edit_inner(
                     }
                     let a_n = if any_audio { 1 } else { 0 };
                     let out_l = if any_audio { "[vout][aout]" } else { "[vout]" };
-                    fc.push(format!("{concat_in}concat=n={}:v=1:a={a_n}{out_l}", sources.len()));
+                    fc.push(format!(
+                        "{concat_in}concat=n={}:v=1:a={a_n}{out_l}",
+                        sources.len()
+                    ));
                 }
-                args.extend(["-filter_complex".into(), fc.join(";"), "-map".into(), "[vout]".into()]);
+                args.extend([
+                    "-filter_complex".into(),
+                    fc.join(";"),
+                    "-map".into(),
+                    "[vout]".into(),
+                ]);
                 if any_audio {
                     args.extend(["-map".into(), "[aout]".into()]);
                 }
@@ -592,7 +785,11 @@ async fn run_edit_inner(
                 if any_audio {
                     args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "160k".into()]);
                 }
-                args.extend(["-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
+                args.extend([
+                    "-movflags".into(),
+                    "+faststart".into(),
+                    out_path.to_string_lossy().to_string(),
+                ]);
                 run_ffmpeg_progress(ffmpeg, &args, total_dur, stall, ctrl, None, |p| {
                     mgr.update_progress(&job.id, p, Some("正在合并视频"))
                 })
@@ -600,29 +797,74 @@ async fn run_edit_inner(
             }
         }
 
-        EditOp::Crop { x, y, width, height, crf } => {
+        EditOp::Crop {
+            x,
+            y,
+            width,
+            height,
+            crf,
+        } => {
             let extra = format!("crop={width}:{height}:{x}:{y}");
             let vf = normalize_vf(primary_info, Some(&extra));
-            let mut args = vec!["-i".into(), primary_src.to_string_lossy().to_string(), "-vf".into(), vf];
+            let mut args = vec![
+                "-i".into(),
+                primary_src.to_string_lossy().to_string(),
+                "-vf".into(),
+                vf,
+            ];
             append_video_codec_args(&mut args, "h264", *crf, "medium", None);
-            args.extend(["-c:a".into(), "copy".into(), "-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, p, Some("正在裁切画面"))
-            })
+            args.extend([
+                "-c:a".into(),
+                "copy".into(),
+                "-movflags".into(),
+                "+faststart".into(),
+                out_path.to_string_lossy().to_string(),
+            ]);
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration,
+                stall,
+                ctrl,
+                None,
+                |p| mgr.update_progress(&job.id, p, Some("正在裁切画面")),
+            )
             .await?;
         }
 
         EditOp::Speed { factor, crf } => {
             let vf = normalize_vf(primary_info, Some(&format!("setpts=PTS/{factor:.4}")));
-            let mut args = vec!["-i".into(), primary_src.to_string_lossy().to_string(), "-vf".into(), vf];
+            let mut args = vec![
+                "-i".into(),
+                primary_src.to_string_lossy().to_string(),
+                "-vf".into(),
+                vf,
+            ];
             append_video_codec_args(&mut args, "h264", *crf, "medium", None);
             if primary_info.has_audio {
-                args.extend(["-af".into(), atempo_chain(*factor), "-c:a".into(), "aac".into(), "-b:a".into(), "160k".into()]);
+                args.extend([
+                    "-af".into(),
+                    atempo_chain(*factor),
+                    "-c:a".into(),
+                    "aac".into(),
+                    "-b:a".into(),
+                    "160k".into(),
+                ]);
             }
-            args.extend(["-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration / factor, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, p, Some("正在变速处理"))
-            })
+            args.extend([
+                "-movflags".into(),
+                "+faststart".into(),
+                out_path.to_string_lossy().to_string(),
+            ]);
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration / factor,
+                stall,
+                ctrl,
+                None,
+                |p| mgr.update_progress(&job.id, p, Some("正在变速处理")),
+            )
             .await?;
         }
 
@@ -637,9 +879,15 @@ async fn run_edit_inner(
                 "+faststart".into(),
                 out_path.to_string_lossy().to_string(),
             ];
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, p, Some("正在移除音轨"))
-            })
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration,
+                stall,
+                ctrl,
+                None,
+                |p| mgr.update_progress(&job.id, p, Some("正在移除音轨")),
+            )
             .await?;
         }
 
@@ -652,8 +900,16 @@ async fn run_edit_inner(
                         args.extend(["-vf".into(), vf]);
                     }
                     args.extend([
-                        "-c:v".into(), "libvpx-vp9".into(), "-crf".into(), "30".into(), "-b:v".into(), "0".into(),
-                        "-c:a".into(), "libopus".into(), "-b:a".into(), "128k".into(),
+                        "-c:v".into(),
+                        "libvpx-vp9".into(),
+                        "-crf".into(),
+                        "30".into(),
+                        "-b:v".into(),
+                        "0".into(),
+                        "-c:a".into(),
+                        "libopus".into(),
+                        "-b:a".into(),
+                        "128k".into(),
                     ]);
                 }
                 "mkv" => {
@@ -665,32 +921,63 @@ async fn run_edit_inner(
                     } else {
                         append_video_codec_args(&mut args, "h264", 20, "medium", None);
                     }
-                    args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "160k".into(), "-movflags".into(), "+faststart".into()]);
+                    args.extend([
+                        "-c:a".into(),
+                        "aac".into(),
+                        "-b:a".into(),
+                        "160k".into(),
+                        "-movflags".into(),
+                        "+faststart".into(),
+                    ]);
                 }
             }
             args.push(out_path.to_string_lossy().to_string());
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, p, Some("正在转换格式"))
-            })
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration,
+                stall,
+                ctrl,
+                None,
+                |p| mgr.update_progress(&job.id, p, Some("正在转换格式")),
+            )
             .await?;
         }
 
         EditOp::ExtractAudio { format } => {
-            let mut args = vec!["-i".into(), primary_src.to_string_lossy().to_string(), "-vn".into()];
+            let mut args = vec![
+                "-i".into(),
+                primary_src.to_string_lossy().to_string(),
+                "-vn".into(),
+            ];
             if format == "m4a" {
                 args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
             } else {
-                args.extend(["-c:a".into(), "libmp3lame".into(), "-q:a".into(), "2".into()]);
+                args.extend([
+                    "-c:a".into(),
+                    "libmp3lame".into(),
+                    "-q:a".into(),
+                    "2".into(),
+                ]);
             }
             args.push(out_path.to_string_lossy().to_string());
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, p, Some("正在提取音频"))
-            })
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration,
+                stall,
+                ctrl,
+                None,
+                |p| mgr.update_progress(&job.id, p, Some("正在提取音频")),
+            )
             .await?;
         }
 
         EditOp::EmbedCover {} => {
-            let poster = settings.derived_dir().join(&primary_video.id).join("poster.jpg");
+            let poster = settings
+                .derived_dir()
+                .join(&primary_video.id)
+                .join("poster.jpg");
             if !poster.is_file() {
                 return Err(FfmpegError::Io("请先为视频设置封面".into()));
             }
@@ -711,9 +998,15 @@ async fn run_edit_inner(
                 "+faststart".into(),
                 out_path.to_string_lossy().to_string(),
             ];
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, p, Some("正在写入封面"))
-            })
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration,
+                stall,
+                ctrl,
+                None,
+                |p| mgr.update_progress(&job.id, p, Some("正在写入封面")),
+            )
             .await?;
         }
 
@@ -753,10 +1046,22 @@ async fn run_edit_inner(
             }
             let mut args = vec!["-i".into(), primary_src.to_string_lossy().to_string()];
             if mode == "adjust" {
-                let af = if chain.is_empty() { "anull".into() } else { chain.join(",") };
+                let af = if chain.is_empty() {
+                    "anull".into()
+                } else {
+                    chain.join(",")
+                };
                 args.extend([
-                    "-c:v".into(), "copy".into(), "-af".into(), af, "-c:a".into(), "aac".into(),
-                    "-b:a".into(), "192k".into(), "-movflags".into(), "+faststart".into(),
+                    "-c:v".into(),
+                    "copy".into(),
+                    "-af".into(),
+                    af,
+                    "-c:a".into(),
+                    "aac".into(),
+                    "-b:a".into(),
+                    "192k".into(),
+                    "-movflags".into(),
+                    "+faststart".into(),
                     out_path.to_string_lossy().to_string(),
                 ]);
             } else {
@@ -776,19 +1081,43 @@ async fn run_edit_inner(
                     mchain.extend(chain);
                     format!("[1:a]{}[aout]", mchain.join(","))
                 } else {
-                    let orig_f = if chain.is_empty() { "anull".into() } else { chain.join(",") };
-                    format!("[0:a]{orig_f}[orig];[1:a]volume={music_gain_db:.1}dB[bgm];[orig][bgm]amix=inputs=2:duration=first[aout]")
+                    let orig_f = if chain.is_empty() {
+                        "anull".into()
+                    } else {
+                        chain.join(",")
+                    };
+                    format!(
+                        "[0:a]{orig_f}[orig];[1:a]volume={music_gain_db:.1}dB[bgm];[orig][bgm]amix=inputs=2:duration=first[aout]"
+                    )
                 };
                 args.extend([
-                    "-filter_complex".into(), fc, "-map".into(), "0:v:0".into(), "-map".into(), "[aout]".into(),
-                    "-c:v".into(), "copy".into(), "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(),
-                    "-shortest".into(), "-movflags".into(), "+faststart".into(),
+                    "-filter_complex".into(),
+                    fc,
+                    "-map".into(),
+                    "0:v:0".into(),
+                    "-map".into(),
+                    "[aout]".into(),
+                    "-c:v".into(),
+                    "copy".into(),
+                    "-c:a".into(),
+                    "aac".into(),
+                    "-b:a".into(),
+                    "192k".into(),
+                    "-shortest".into(),
+                    "-movflags".into(),
+                    "+faststart".into(),
                     out_path.to_string_lossy().to_string(),
                 ]);
             }
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, p, Some("正在处理音频"))
-            })
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration,
+                stall,
+                ctrl,
+                None,
+                |p| mgr.update_progress(&job.id, p, Some("正在处理音频")),
+            )
             .await?;
         }
 
@@ -814,23 +1143,47 @@ async fn run_edit_inner(
                     .as_deref()
                     .ok_or_else(|| FfmpegError::Io("缺少水印图片".into()))?;
                 let ipath = asset_path(mgr, settings, iid)?;
-                let target_w = even(((primary_info.width as f64) * (*width_percent / 100.0)).round() as i64);
+                let target_w =
+                    even(((primary_info.width as f64) * (*width_percent / 100.0)).round() as i64);
                 let (ox, oy) = position_expr(position, *x, *y, *margin_percent, false);
                 let base_vf = normalize_vf(primary_info, None);
-                let base_chain = if base_vf.is_empty() { "null".into() } else { base_vf };
+                let base_chain = if base_vf.is_empty() {
+                    "null".into()
+                } else {
+                    base_vf
+                };
                 let fc = format!(
                     "[0:v]{base_chain}[base];[1:v]scale={target_w}:-1,format=rgba,colorchannelmixer=aa={opacity:.3}[wm];[base][wm]overlay={ox}:{oy}[vout]"
                 );
                 let mut args = vec![
-                    "-i".into(), primary_src.to_string_lossy().to_string(),
-                    "-i".into(), ipath.to_string_lossy().to_string(),
-                    "-filter_complex".into(), fc, "-map".into(), "[vout]".into(), "-map".into(), "0:a?".into(),
+                    "-i".into(),
+                    primary_src.to_string_lossy().to_string(),
+                    "-i".into(),
+                    ipath.to_string_lossy().to_string(),
+                    "-filter_complex".into(),
+                    fc,
+                    "-map".into(),
+                    "[vout]".into(),
+                    "-map".into(),
+                    "0:a?".into(),
                 ];
                 append_video_codec_args(&mut args, "h264", *crf, "medium", None);
-                args.extend(["-c:a".into(), "copy".into(), "-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
-                run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                    mgr.update_progress(&job.id, p, Some("正在添加图片水印"))
-                })
+                args.extend([
+                    "-c:a".into(),
+                    "copy".into(),
+                    "-movflags".into(),
+                    "+faststart".into(),
+                    out_path.to_string_lossy().to_string(),
+                ]);
+                run_ffmpeg_progress(
+                    ffmpeg,
+                    &args,
+                    primary_info.duration,
+                    stall,
+                    ctrl,
+                    None,
+                    |p| mgr.update_progress(&job.id, p, Some("正在添加图片水印")),
+                )
                 .await?;
             } else {
                 let text_file = work_dir.join("wm.txt");
@@ -841,36 +1194,78 @@ async fn run_edit_inner(
                     .map(|p| format!("fontfile='{}':", p.to_string_lossy().replace(':', "\\:")))
                     .unwrap_or_default();
                 let show_box = *box_bg || *box_flag;
-                let box_opt = if show_box { ":box=1:boxcolor=black@0.45:boxborderw=8" } else { "" };
+                let box_opt = if show_box {
+                    ":box=1:boxcolor=black@0.45:boxborderw=8"
+                } else {
+                    ""
+                };
                 let dt = format!(
                     "drawtext={font_opt}textfile='{}':fontsize={font_size}:fontcolor={color}@{opacity:.3}:borderw={border_width}:bordercolor=black@{opacity:.3}{box_opt}:x={tx}:y={ty}",
                     text_file.to_string_lossy().replace(':', "\\:")
                 );
                 let vf = normalize_vf(primary_info, Some(&dt));
-                let mut args = vec!["-i".into(), primary_src.to_string_lossy().to_string(), "-vf".into(), vf];
+                let mut args = vec![
+                    "-i".into(),
+                    primary_src.to_string_lossy().to_string(),
+                    "-vf".into(),
+                    vf,
+                ];
                 append_video_codec_args(&mut args, "h264", *crf, "medium", None);
-                args.extend(["-c:a".into(), "copy".into(), "-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
-                run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                    mgr.update_progress(&job.id, p, Some("正在添加文字水印"))
-                })
+                args.extend([
+                    "-c:a".into(),
+                    "copy".into(),
+                    "-movflags".into(),
+                    "+faststart".into(),
+                    out_path.to_string_lossy().to_string(),
+                ]);
+                run_ffmpeg_progress(
+                    ffmpeg,
+                    &args,
+                    primary_info.duration,
+                    stall,
+                    ctrl,
+                    None,
+                    |p| mgr.update_progress(&job.id, p, Some("正在添加文字水印")),
+                )
                 .await?;
             }
         }
 
-        EditOp::Animation { format, start, end, fps, width, loop_anim, colors, dither, quality, lossless } => {
+        EditOp::Animation {
+            format,
+            start,
+            end,
+            fps,
+            width,
+            loop_anim,
+            colors,
+            dither,
+            quality,
+            lossless,
+        } => {
             let dur = (end - start).max(0.1);
             let w = even(*width as i64);
             let base = format!("fps={fps},scale={w}:-2:flags=lanczos");
             let vf = normalize_vf(primary_info, Some(&base));
             if format == "webp" {
                 let args = vec![
-                    "-ss".into(), format!("{start:.3}"), "-t".into(), format!("{dur:.3}"),
-                    "-i".into(), primary_src.to_string_lossy().to_string(),
-                    "-vf".into(), vf, "-an".into(),
-                    "-c:v".into(), "libwebp_anim".into(),
-                    "-lossless".into(), if *lossless { "1" } else { "0" }.into(),
-                    "-q:v".into(), quality.to_string(),
-                    "-loop".into(), if *loop_anim { "0" } else { "1" }.into(),
+                    "-ss".into(),
+                    format!("{start:.3}"),
+                    "-t".into(),
+                    format!("{dur:.3}"),
+                    "-i".into(),
+                    primary_src.to_string_lossy().to_string(),
+                    "-vf".into(),
+                    vf,
+                    "-an".into(),
+                    "-c:v".into(),
+                    "libwebp_anim".into(),
+                    "-lossless".into(),
+                    if *lossless { "1" } else { "0" }.into(),
+                    "-q:v".into(),
+                    quality.to_string(),
+                    "-loop".into(),
+                    if *loop_anim { "0" } else { "1" }.into(),
                     out_path.to_string_lossy().to_string(),
                 ];
                 run_ffmpeg_progress(ffmpeg, &args, dur, stall, ctrl, None, |p| {
@@ -878,12 +1273,21 @@ async fn run_edit_inner(
                 })
                 .await?;
             } else {
-                let fc = format!("[0:v]{vf},split[s0][s1];[s0]palettegen=max_colors={colors}[p];[s1][p]paletteuse=dither={dither}");
+                let fc = format!(
+                    "[0:v]{vf},split[s0][s1];[s0]palettegen=max_colors={colors}[p];[s1][p]paletteuse=dither={dither}"
+                );
                 let args = vec![
-                    "-ss".into(), format!("{start:.3}"), "-t".into(), format!("{dur:.3}"),
-                    "-i".into(), primary_src.to_string_lossy().to_string(),
-                    "-filter_complex".into(), fc, "-an".into(),
-                    "-loop".into(), if *loop_anim { "0" } else { "-1" }.into(),
+                    "-ss".into(),
+                    format!("{start:.3}"),
+                    "-t".into(),
+                    format!("{dur:.3}"),
+                    "-i".into(),
+                    primary_src.to_string_lossy().to_string(),
+                    "-filter_complex".into(),
+                    fc,
+                    "-an".into(),
+                    "-loop".into(),
+                    if *loop_anim { "0" } else { "-1" }.into(),
                     out_path.to_string_lossy().to_string(),
                 ];
                 run_ffmpeg_progress(ffmpeg, &args, dur, stall, ctrl, None, |p| {
@@ -915,13 +1319,26 @@ async fn run_edit_inner(
             if *stabilize {
                 let trf = work_dir.join("transforms.trf");
                 let det_args = vec![
-                    "-i".into(), primary_src.to_string_lossy().to_string(),
-                    "-vf".into(), format!("vidstabdetect=shakiness={shakiness}:accuracy={accuracy}:result='{}'", trf.to_string_lossy()),
-                    "-f".into(), "null".into(), "-".into(),
+                    "-i".into(),
+                    primary_src.to_string_lossy().to_string(),
+                    "-vf".into(),
+                    format!(
+                        "vidstabdetect=shakiness={shakiness}:accuracy={accuracy}:result='{}'",
+                        trf.to_string_lossy()
+                    ),
+                    "-f".into(),
+                    "null".into(),
+                    "-".into(),
                 ];
-                run_ffmpeg_progress(ffmpeg, &det_args, primary_info.duration, stall, ctrl, None, |p| {
-                    mgr.update_progress(&job.id, p * 0.5, Some("防抖分析中"))
-                })
+                run_ffmpeg_progress(
+                    ffmpeg,
+                    &det_args,
+                    primary_info.duration,
+                    stall,
+                    ctrl,
+                    None,
+                    |p| mgr.update_progress(&job.id, p * 0.5, Some("防抖分析中")),
+                )
                 .await?;
                 let optzoom = if *autozoom { 1 } else { 0 };
                 parts.push(format!(
@@ -929,7 +1346,10 @@ async fn run_edit_inner(
                     trf.to_string_lossy()
                 ));
             }
-            if brightness.abs() > 0.001 || (contrast - 1.0).abs() > 0.001 || (saturation - 1.0).abs() > 0.001 {
+            if brightness.abs() > 0.001
+                || (contrast - 1.0).abs() > 0.001
+                || (saturation - 1.0).abs() > 0.001
+            {
                 parts.push(format!("eq=brightness={brightness:.3}:contrast={contrast:.3}:saturation={saturation:.3}"));
             }
             if *denoise > 0.0 {
@@ -937,31 +1357,69 @@ async fn run_edit_inner(
             }
             if let Some(lid) = lut_asset_id {
                 let lpath = asset_path(mgr, settings, lid)?;
-                parts.push(format!("lut3d=file='{}'", lpath.to_string_lossy().replace(':', "\\:")));
+                parts.push(format!(
+                    "lut3d=file='{}'",
+                    lpath.to_string_lossy().replace(':', "\\:")
+                ));
             }
             let mut args = vec!["-i".into(), primary_src.to_string_lossy().to_string()];
             if !parts.is_empty() {
                 args.extend(["-vf".into(), parts.join(",")]);
             }
             append_video_codec_args(&mut args, "h264", *crf, "medium", None);
-            args.extend(["-c:a".into(), "copy".into(), "-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, if *stabilize { 0.5 + p * 0.5 } else { p }, Some("正在调整画面"))
-            })
+            args.extend([
+                "-c:a".into(),
+                "copy".into(),
+                "-movflags".into(),
+                "+faststart".into(),
+                out_path.to_string_lossy().to_string(),
+            ]);
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration,
+                stall,
+                ctrl,
+                None,
+                |p| {
+                    mgr.update_progress(
+                        &job.id,
+                        if *stabilize { 0.5 + p * 0.5 } else { p },
+                        Some("正在调整画面"),
+                    )
+                },
+            )
             .await?;
         }
 
-        EditOp::Effect { mode, start, end, duration, factor, crf } => {
-            let seg_end = end.unwrap_or(primary_info.duration).min(primary_info.duration);
+        EditOp::Effect {
+            mode,
+            start,
+            end,
+            duration,
+            factor,
+            crf,
+        } => {
+            let seg_end = end
+                .unwrap_or(primary_info.duration)
+                .min(primary_info.duration);
             let mut args = vec!["-i".into(), primary_src.to_string_lossy().to_string()];
             let norm = normalize_vf(primary_info, None);
-            let vp = if norm.is_empty() { String::new() } else { format!("{norm},") };
+            let vp = if norm.is_empty() {
+                String::new()
+            } else {
+                format!("{norm},")
+            };
             match mode.as_str() {
                 "reverse" => {
                     let fc = if primary_info.has_audio {
-                        format!("[0:v]{vp}trim=start={start:.3}:end={seg_end:.3},setpts=PTS-STARTPTS,reverse[vout];[0:a]atrim=start={start:.3}:end={seg_end:.3},asetpts=PTS-STARTPTS,areverse[aout]")
+                        format!(
+                            "[0:v]{vp}trim=start={start:.3}:end={seg_end:.3},setpts=PTS-STARTPTS,reverse[vout];[0:a]atrim=start={start:.3}:end={seg_end:.3},asetpts=PTS-STARTPTS,areverse[aout]"
+                        )
                     } else {
-                        format!("[0:v]{vp}trim=start={start:.3}:end={seg_end:.3},setpts=PTS-STARTPTS,reverse[vout]")
+                        format!(
+                            "[0:v]{vp}trim=start={start:.3}:end={seg_end:.3},setpts=PTS-STARTPTS,reverse[vout]"
+                        )
                     };
                     args.extend(["-filter_complex".into(), fc, "-map".into(), "[vout]".into()]);
                     if primary_info.has_audio {
@@ -972,7 +1430,13 @@ async fn run_edit_inner(
                     let fc = format!(
                         "[0:v]{vp}trim=start={start:.3},setpts=PTS-STARTPTS,tpad=start_duration={duration:.3}:start_mode=clone[vout]"
                     );
-                    args.extend(["-filter_complex".into(), fc, "-map".into(), "[vout]".into(), "-an".into()]);
+                    args.extend([
+                        "-filter_complex".into(),
+                        fc,
+                        "-map".into(),
+                        "[vout]".into(),
+                        "-an".into(),
+                    ]);
                 }
                 _ => {
                     // slow motion on selected range
@@ -982,7 +1446,9 @@ async fn run_edit_inner(
                             atempo_chain(*factor)
                         )
                     } else {
-                        format!("[0:v]{vp}trim=start={start:.3}:end={seg_end:.3},setpts=(PTS-STARTPTS)/{factor:.4}[vout]")
+                        format!(
+                            "[0:v]{vp}trim=start={start:.3}:end={seg_end:.3},setpts=(PTS-STARTPTS)/{factor:.4}[vout]"
+                        )
                     };
                     args.extend(["-filter_complex".into(), fc, "-map".into(), "[vout]".into()]);
                     if primary_info.has_audio {
@@ -994,10 +1460,20 @@ async fn run_edit_inner(
             if primary_info.has_audio && mode != "freeze" {
                 args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "160k".into()]);
             }
-            args.extend(["-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, p, Some("正在生成片段效果"))
-            })
+            args.extend([
+                "-movflags".into(),
+                "+faststart".into(),
+                out_path.to_string_lossy().to_string(),
+            ]);
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration,
+                stall,
+                ctrl,
+                None,
+                |p| mgr.update_progress(&job.id, p, Some("正在生成片段效果")),
+            )
             .await?;
         }
 
@@ -1029,8 +1505,16 @@ async fn run_edit_inner(
                 fc.push(format!("[bg][fg]overlay={ox}:{oy}:shortest=1[vout]"));
             } else {
                 let n = sources.len();
-                let cell_w = if layout == "vertical" { *width as i64 } else { even((*width as i64) / n.min(2) as i64) };
-                let cell_h = if layout == "horizontal" { *height as i64 } else { even((*height as i64) / n.div_ceil(2) as i64) };
+                let cell_w = if layout == "vertical" {
+                    *width as i64
+                } else {
+                    even((*width as i64) / n.min(2) as i64)
+                };
+                let cell_h = if layout == "horizontal" {
+                    *height as i64
+                } else {
+                    even((*height as i64) / n.div_ceil(2) as i64)
+                };
                 let mut stack_in = String::new();
                 for i in 0..n {
                     fc.push(format!("[{i}:v]scale={cell_w}:{cell_h}:force_original_aspect_ratio=decrease,pad={cell_w}:{cell_h}:(ow-iw)/2:(oh-ih)/2,fps={fps:.3}[v{i}]"));
@@ -1043,17 +1527,43 @@ async fn run_edit_inner(
                 };
                 fc.push(stack_f);
             }
-            args.extend(["-filter_complex".into(), fc.join(";"), "-map".into(), "[vout]".into()]);
-            if audio_mode == "source" && sources.get(*audio_source).is_some_and(|(_, _, i)| i.has_audio) {
-                args.extend(["-map".into(), format!("{audio_source}:a"), "-c:a".into(), "aac".into(), "-b:a".into(), "160k".into()]);
+            args.extend([
+                "-filter_complex".into(),
+                fc.join(";"),
+                "-map".into(),
+                "[vout]".into(),
+            ]);
+            if audio_mode == "source"
+                && sources
+                    .get(*audio_source)
+                    .is_some_and(|(_, _, i)| i.has_audio)
+            {
+                args.extend([
+                    "-map".into(),
+                    format!("{audio_source}:a"),
+                    "-c:a".into(),
+                    "aac".into(),
+                    "-b:a".into(),
+                    "160k".into(),
+                ]);
             } else {
                 args.push("-an".into());
             }
             append_video_codec_args(&mut args, "h264", *crf, "medium", None);
-            args.extend(["-movflags".into(), "+faststart".into(), out_path.to_string_lossy().to_string()]);
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, p, Some("正在画中画/分屏合成"))
-            })
+            args.extend([
+                "-movflags".into(),
+                "+faststart".into(),
+                out_path.to_string_lossy().to_string(),
+            ]);
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration,
+                stall,
+                ctrl,
+                None,
+                |p| mgr.update_progress(&job.id, p, Some("正在画中画/分屏合成")),
+            )
             .await?;
         }
 
@@ -1073,25 +1583,40 @@ async fn run_edit_inner(
                 "copy".into(),
                 out_path.to_string_lossy().to_string(),
             ];
-            run_ffmpeg_progress(ffmpeg, &args, primary_info.duration, stall, ctrl, None, |p| {
-                mgr.update_progress(&job.id, p, Some("正在修复重新封装"))
-            })
+            run_ffmpeg_progress(
+                ffmpeg,
+                &args,
+                primary_info.duration,
+                stall,
+                ctrl,
+                None,
+                |p| mgr.update_progress(&job.id, p, Some("正在修复重新封装")),
+            )
             .await?;
         }
     }
 
     mgr.update_progress(&job.id, 0.92, Some("正在校验输出文件"));
-    let probed = validate_output_media(&settings.ffprobe, &out_path, edit.is_download_only()).await?;
+    let probed =
+        validate_output_media(&settings.ffprobe, &out_path, edit.is_download_only()).await?;
 
     if should_measure_quality && !edit.is_download_only() {
-        let has_vmaf = mgr.capabilities.read().expect("caps lock").filters.contains("libvmaf");
+        let has_vmaf = mgr
+            .capabilities
+            .read()
+            .expect("caps lock")
+            .filters
+            .contains("libvmaf");
         if let Some(q) = measure_quality(ffmpeg, primary_src, &out_path, has_vmaf).await {
             let mut p = job.params.clone();
             if let Some(obj) = p.as_object_mut() {
                 obj.insert("quality".into(), q);
             }
             let _ = mgr.db.write(|conn| {
-                conn.execute("UPDATE jobs SET params = ?1 WHERE id = ?2", params![p.to_string(), job.id])?;
+                conn.execute(
+                    "UPDATE jobs SET params = ?1 WHERE id = ?2",
+                    params![p.to_string(), job.id],
+                )?;
                 Ok(())
             });
         }
@@ -1126,7 +1651,8 @@ async fn run_edit_inner(
         .storage_id
         .clone()
         .unwrap_or_else(|| settings.storage_default.clone());
-    let lib_dir = library_root(settings, &storage_id).map_err(|e| FfmpegError::Io(format!("{e:?}")))?;
+    let lib_dir =
+        library_root(settings, &storage_id).map_err(|e| FfmpegError::Io(format!("{e:?}")))?;
     let new_vid = Uuid::new_v4().simple().to_string();
     let dest = lib_dir.join(format!("{new_vid}.{out_ext}"));
     if fs::rename(&out_path, &dest).is_err() {

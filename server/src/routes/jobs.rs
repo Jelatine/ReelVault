@@ -210,7 +210,10 @@ async fn retry_job(
 ) -> ApiResult<Json<Value>> {
     let old = state.jobs.get_job(&job_id)?;
     if old.status != "failed" {
-        return Err(ApiError::conflict("只有失败任务可以重试", "job_retry_requires_failure"));
+        return Err(ApiError::conflict(
+            "只有失败任务可以重试",
+            "job_retry_requires_failure",
+        ));
     }
     if old.result_video_id.is_some() || old.result_file.is_some() {
         return Err(ApiError::conflict(
@@ -226,9 +229,14 @@ async fn retry_job(
         )
     })?;
     if already {
-        return Err(ApiError::conflict("该任务已有未结束的重试", "job_retry_pending"));
+        return Err(ApiError::conflict(
+            "该任务已有未结束的重试",
+            "job_retry_pending",
+        ));
     }
-    if old.kind == "ingest" && let Some(vid) = old.video_ids.first() {
+    if old.kind == "ingest"
+        && let Some(vid) = old.video_ids.first()
+    {
         let _ = state.db.write(|conn| {
             conn.execute(
                 "UPDATE videos SET status = 'processing', error = NULL WHERE id = ?1",
@@ -237,9 +245,13 @@ async fn retry_job(
             Ok(())
         });
     }
-    let new_job = state
-        .jobs
-        .submit(&old.kind, old.params.clone(), old.video_ids.clone(), old.priority, "重试排队中")?;
+    let new_job = state.jobs.submit(
+        &old.kind,
+        old.params.clone(),
+        old.video_ids.clone(),
+        old.priority,
+        "重试排队中",
+    )?;
     let _ = state.db.write(|conn| {
         conn.execute(
             "UPDATE jobs SET retry_of = ?1 WHERE id = ?2",
@@ -247,12 +259,16 @@ async fn retry_job(
         )?;
         Ok(())
     });
-    state
-        .jobs
-        .add_log(&new_job.id, "info", &format!("重试失败任务 {}", &old.id[..8.min(old.id.len())]));
+    state.jobs.add_log(
+        &new_job.id,
+        "info",
+        &format!("重试失败任务 {}", &old.id[..8.min(old.id.len())]),
+    );
     state.jobs.publish_id(&new_job.id);
     let refreshed = state.jobs.get_job(&new_job.id)?;
-    let desc = state.db.read(|conn| state.jobs.describe(conn, &refreshed))?;
+    let desc = state
+        .db
+        .read(|conn| state.jobs.describe(conn, &refreshed))?;
     Ok(Json(desc))
 }
 
@@ -264,7 +280,10 @@ async fn job_download(
 ) -> ApiResult<Response> {
     let job = state.jobs.get_job(&job_id)?;
     let Some(rel) = job.result_file else {
-        return Err(ApiError::not_found("该任务没有可下载的文件", "job_download_unavailable"));
+        return Err(ApiError::not_found(
+            "该任务没有可下载的文件",
+            "job_download_unavailable",
+        ));
     };
     let settings = state.settings.read().expect("settings lock").clone();
     let abs = settings.resolve_media_path(&rel);

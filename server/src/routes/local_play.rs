@@ -102,7 +102,11 @@ fn format_hms(seconds: f64) -> String {
     format!("{h:02}:{m:02}:{s:02}")
 }
 
-pub fn build_player_command(player: &str, path: &FsPath, position: Option<f64>) -> Option<Vec<String>> {
+pub fn build_player_command(
+    player: &str,
+    path: &FsPath,
+    position: Option<f64>,
+) -> Option<Vec<String>> {
     let exe = player.trim();
     if exe.is_empty() {
         return None;
@@ -115,14 +119,21 @@ pub fn build_player_command(player: &str, path: &FsPath, position: Option<f64>) 
         "iina" => {
             let app_cli = FsPath::new("/Applications/IINA.app/Contents/MacOS/iina-cli");
             let lower = exe.to_ascii_lowercase();
-            let bin = if matches!(lower.as_str(), "iina" | "iina-cli" | "/applications/iina.app")
-                && app_cli.is_file()
+            let bin = if matches!(
+                lower.as_str(),
+                "iina" | "iina-cli" | "/applications/iina.app"
+            ) && app_cli.is_file()
             {
                 app_cli.to_string_lossy().to_string()
             } else if cfg!(target_os = "macos")
                 && matches!(lower.as_str(), "iina" | "/applications/iina.app")
             {
-                return Some(vec!["/usr/bin/open".into(), "-a".into(), "IINA".into(), path_str]);
+                return Some(vec![
+                    "/usr/bin/open".into(),
+                    "-a".into(),
+                    "IINA".into(),
+                    path_str,
+                ]);
             } else {
                 exe.to_string()
             };
@@ -187,7 +198,12 @@ async fn get_settings(
     if !available(peer, &headers) {
         return Err(ApiError::forbidden("Forbidden", "forbidden"));
     }
-    let player = state.settings.read().expect("settings lock").local_player.clone();
+    let player = state
+        .settings
+        .read()
+        .expect("settings lock")
+        .local_player
+        .clone();
     Ok(Json(json!({
         "player": player,
         "supports_seek": player_supports_seek(&player),
@@ -230,7 +246,9 @@ async fn update_settings(
 
 fn ready_video_path(state: &AppState, video_id: &str) -> ApiResult<PathBuf> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let video = state.db.read(|conn| Ok(get_video(conn, video_id, false)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, video_id, false)))??;
     let path = settings.resolve_media_path(&video.file_path);
     if video.status != "ready" || !path.is_file() || !is_video_ext(&path) {
         return Err(ApiError::conflict("视频尚未就绪", "video_not_ready"));
@@ -251,36 +269,62 @@ async fn play(
     }
     let path = ready_video_path(&state, &video_id)?;
     let position = body.and_then(|Json(b)| b.position);
-    let player = state.settings.read().expect("settings lock").local_player.clone();
+    let player = state
+        .settings
+        .read()
+        .expect("settings lock")
+        .local_player
+        .clone();
 
     let seek_applied = if let Some(cmd) = build_player_command(&player, &path, position) {
         if cmd[0] == "/usr/bin/open" {
             let status = Command::new(&cmd[0])
                 .args(&cmd[1..])
                 .status()
-                .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "local_play_failed", "无法启动本地播放器"))?;
+                .map_err(|_| {
+                    ApiError::new(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "local_play_failed",
+                        "无法启动本地播放器",
+                    )
+                })?;
             if !status.success() {
-                return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "local_play_failed", "无法启动本地播放器"));
+                return Err(ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "local_play_failed",
+                    "无法启动本地播放器",
+                ));
             }
             false
         } else {
-            Command::new(&cmd[0])
-                .args(&cmd[1..])
-                .spawn()
-                .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "local_play_failed", "无法启动本地播放器"))?;
+            Command::new(&cmd[0]).args(&cmd[1..]).spawn().map_err(|_| {
+                ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "local_play_failed",
+                    "无法启动本地播放器",
+                )
+            })?;
             position.is_some_and(|p| p > 0.0) && player_supports_seek(&player)
         }
     } else {
         #[cfg(target_os = "macos")]
         let res = Command::new("/usr/bin/open").arg(&path).status();
         #[cfg(target_os = "windows")]
-        let res = Command::new("cmd").args(["/C", "start", "", &path.to_string_lossy()]).status();
+        let res = Command::new("cmd")
+            .args(["/C", "start", "", &path.to_string_lossy()])
+            .status();
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let res = Command::new("xdg-open").arg(&path).status();
 
         match res {
             Ok(s) if s.success() => false,
-            _ => return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "local_play_failed", "无法启动本地播放器")),
+            _ => {
+                return Err(ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "local_play_failed",
+                    "无法启动本地播放器",
+                ));
+            }
         }
     };
 

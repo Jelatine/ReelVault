@@ -1,6 +1,19 @@
 # ReelVault 改进规划（TODO）
 
-## 单人视频编辑性能重构（2026-12-12）
+## 个人精简与纯 Rust 单文件架构迁移（2026-12-21）
+
+- [x] **历史残留手动清理**：设置页提供非定时手动清理入口（`GET/POST /api/system/cleanup`），清理旧 `vision/` 目录、残留审计事件并归档历史验证记录。
+- [x] **播放页快捷挑片与本机增强**：播放页快捷键 `0–5` 评分、`H` 收藏、`X` 删除、`[` / `]` 切集；支持本机「显示原文件」及外部播放器（mpv / IINA / VLC / PotPlayer 等）带当前播放进度直接打开。
+- [x] **个人化精简**：移除 WebDAV、TOTP 两步验证、Prometheus 指标与审计日志，新增严格回环单机免登录（`REELVAULT_LOCAL_NO_AUTH=true`）。
+- [x] **全量迁移至纯 Rust 后端（Phase 0–5）**：
+  - Phase 0：Axum 0.8 + Tokio + rusqlite（内置 FTS5 + 4 个确定性 UDF），100% 兼容 Alembic `0038` SQLite 与 Argon2id 密码哈希；原生帧时间索引解析；手动清理与 SPA 静态托管。
+  - Phase 1：视频库 CRUD、文件夹/标签/合集/智能文件夹/自动分组、FTS5 + 搜索语法、书签、播放进度、仪表盘、本地播放与零拷贝 HTTP Range 流。
+  - Phase 2：分片断点续传上传、多存储位置、目录导入与监控、ZIP 备份/恢复 CLI、素材管理与内置 Noto Sans CJK 字体。
+  - Phase 3：后台任务队列与 SSE 事件、FFmpeg 能力探测与硬件回退、入库/派生资源/封面/雪碧图/波形/HLS/场景检测/重复检测/黑边静音分析。
+  - Phase 4：18 项完整 FFmpeg 编辑引擎、画质评估（VMAF/SSIM）、编辑预设、批量编辑、替换原视频与历史重放。
+  - Phase 5：清理前端下线面板、更新构建/Docker/CI/多平台部署脚本，彻底移除 `backend/` 与 `native/`（零 Python 维护）。
+
+## 单人视频编辑性能重构（2026-12-12，历史记录）
 
 目标是缩短操作等待和导出耗时，保留现有 API、编辑语义和 SQLite 数据。下方旧记录保留作历史参考。
 

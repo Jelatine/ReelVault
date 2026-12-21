@@ -116,7 +116,11 @@ async fn setup(
     Json(body): Json<SetupBody>,
 ) -> ApiResult<impl IntoResponse> {
     let username = body.username.trim().to_string();
-    if username.is_empty() || username.len() > 64 || body.password.len() < 6 || body.password.len() > 256 {
+    if username.is_empty()
+        || username.len() > 64
+        || body.password.len() < 6
+        || body.password.len() > 256
+    {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "validation_error",
@@ -143,7 +147,10 @@ async fn setup(
     })??;
 
     let mut resp_headers = HeaderMap::new();
-    append_set_cookie(&mut resp_headers, session_cookie_header(&settings, &token, true));
+    append_set_cookie(
+        &mut resp_headers,
+        session_cookie_header(&settings, &token, true),
+    );
     Ok((resp_headers, Json(json!({ "username": username }))))
 }
 
@@ -161,17 +168,27 @@ async fn login(
     let user = state.db.read(|conn| find_user_by_name(conn, &username))?;
     let Some(user) = user else {
         state.login_limiter.fail(&ip);
-        return Err(ApiError::unauthorized("用户名或密码错误", "invalid_credentials"));
+        return Err(ApiError::unauthorized(
+            "用户名或密码错误",
+            "invalid_credentials",
+        ));
     };
     if !verify_password(&user.password_hash, &body.password) {
         state.login_limiter.fail(&ip);
-        return Err(ApiError::unauthorized("用户名或密码错误", "invalid_credentials"));
+        return Err(ApiError::unauthorized(
+            "用户名或密码错误",
+            "invalid_credentials",
+        ));
     }
 
     state.login_limiter.success(&ip);
     let device = {
         let trimmed = body.device_name.trim();
-        if trimmed.is_empty() { "未命名设备" } else { trimmed }
+        if trimmed.is_empty() {
+            "未命名设备"
+        } else {
+            trimmed
+        }
     };
     let ua = user_agent_header(&headers);
     let (sess, token) = state
@@ -193,10 +210,7 @@ async fn login(
     ))
 }
 
-async fn logout(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> ApiResult<impl IntoResponse> {
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<impl IntoResponse> {
     let settings = state.settings.read().expect("settings lock").clone();
     let token = extract_cookie(&headers, COOKIE_NAME);
     state.db.write(|conn| {
@@ -388,10 +402,7 @@ async fn delete_session(
     Ok(Json(json!({ "ok": true })))
 }
 
-async fn revoke_others(
-    State(state): State<AppState>,
-    auth: AuthUser,
-) -> ApiResult<Json<Value>> {
+async fn revoke_others(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Json<Value>> {
     let revoked = state.db.write(|conn| {
         conn.execute(
             "DELETE FROM sessions WHERE user_id = ?1 AND id != ?2",

@@ -38,8 +38,10 @@ pub struct MediaInfo {
 
 impl MediaInfo {
     pub fn is_hdr(&self) -> bool {
-        matches!(self.color_transfer.as_deref(), Some("smpte2084" | "arib-std-b67"))
-            || self.dolby_vision_profile.is_some()
+        matches!(
+            self.color_transfer.as_deref(),
+            Some("smpte2084" | "arib-std-b67")
+        ) || self.dolby_vision_profile.is_some()
     }
 
     pub fn is_interlaced(&self) -> bool {
@@ -118,13 +120,19 @@ fn parse_rate(raw: Option<&str>) -> f64 {
 }
 
 fn parse_num_f64(val: Option<&Value>) -> f64 {
-    val.and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-        .filter(|x| x.is_finite())
-        .unwrap_or(0.0)
+    val.and_then(|v| {
+        v.as_f64()
+            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+    })
+    .filter(|x| x.is_finite())
+    .unwrap_or(0.0)
 }
 
 fn parse_num_i64(val: Option<&Value>) -> Option<i64> {
-    val.and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+    val.and_then(|v| {
+        v.as_i64()
+            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+    })
 }
 
 fn parse_rotation(stream: &Value) -> i64 {
@@ -161,7 +169,10 @@ fn normalize_container(format_name: &str, path: &Path) -> String {
         .and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
-    if matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "webm" | "avi" | "ts" | "flv") {
+    if matches!(
+        ext.as_str(),
+        "mp4" | "m4v" | "mov" | "mkv" | "webm" | "avi" | "ts" | "flv"
+    ) {
         return if ext == "m4v" { "mp4".into() } else { ext };
     }
     let first = format_name.split(',').next().unwrap_or("");
@@ -206,7 +217,8 @@ pub async fn probe_file(ffprobe: &str, path: &Path) -> Result<MediaInfo, FfmpegE
         .iter()
         .find(|s| s.get("codec_type").and_then(|v| v.as_str()) == Some("audio"));
 
-    let duration = parse_num_f64(format.get("duration")).max(parse_num_f64(vstream.get("duration")));
+    let duration =
+        parse_num_f64(format.get("duration")).max(parse_num_f64(vstream.get("duration")));
     let coded_width = parse_num_i64(vstream.get("width")).unwrap_or(0);
     let coded_height = parse_num_i64(vstream.get("height")).unwrap_or(0);
     let rotation = parse_rotation(vstream);
@@ -219,7 +231,11 @@ pub async fn probe_file(ffprobe: &str, path: &Path) -> Result<MediaInfo, FfmpegE
     let avg_fps = parse_rate(vstream.get("avg_frame_rate").and_then(|v| v.as_str()));
     let r_fps = parse_rate(vstream.get("r_frame_rate").and_then(|v| v.as_str()));
     let fps = if avg_fps > 0.0 { avg_fps } else { r_fps };
-    let nominal_fps = if r_fps > 0.0 && r_fps <= 240.0 { r_fps } else { fps };
+    let nominal_fps = if r_fps > 0.0 && r_fps <= 240.0 {
+        r_fps
+    } else {
+        fps
+    };
     let vfr = avg_fps > 0.0
         && r_fps > 0.0
         && r_fps <= 240.0
@@ -227,7 +243,10 @@ pub async fn probe_file(ffprobe: &str, path: &Path) -> Result<MediaInfo, FfmpegE
 
     let bitrate = parse_num_i64(format.get("bit_rate")).unwrap_or(0);
     let container = normalize_container(
-        format.get("format_name").and_then(|v| v.as_str()).unwrap_or(""),
+        format
+            .get("format_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or(""),
         path,
     );
     let video_codec = vstream

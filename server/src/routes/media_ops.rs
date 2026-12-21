@@ -35,10 +35,16 @@ use crate::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/system/encoding", get(encoding_status).put(select_encoding))
+        .route(
+            "/api/system/encoding",
+            get(encoding_status).put(select_encoding),
+        )
         .route("/api/system/hls", get(hls_settings).put(set_hls_settings))
         .route("/api/system/hls/cache", delete(clear_all_hls))
-        .route("/api/system/media-probe", get(probe_status).post(probe_backfill))
+        .route(
+            "/api/system/media-probe",
+            get(probe_status).post(probe_backfill),
+        )
         .route("/api/videos/sprites", post(regenerate_many_sprites))
         .route("/api/videos/{video_id}/frame", get(frame_screenshot))
         .route("/api/videos/{video_id}/cover", post(set_cover))
@@ -47,8 +53,14 @@ pub fn router() -> Router<AppState> {
         .route("/api/videos/{video_id}/reprocess", post(reprocess_video))
         .route("/api/videos/{video_id}/integrity", post(submit_integrity))
         .route("/api/videos/{video_id}/sprite", post(regenerate_sprite))
-        .route("/api/videos/{video_id}/crop-detect", post(submit_crop_detect))
-        .route("/api/videos/{video_id}/silence", post(submit_silence_detect))
+        .route(
+            "/api/videos/{video_id}/crop-detect",
+            post(submit_crop_detect),
+        )
+        .route(
+            "/api/videos/{video_id}/silence",
+            post(submit_silence_detect),
+        )
         .route(
             "/api/videos/{video_id}/playback-cache",
             get(playback_cache_status)
@@ -74,7 +86,12 @@ pub fn router() -> Router<AppState> {
 // ------------------------------------------------------------------ Encoding
 
 async fn encoding_status(State(state): State<AppState>, _auth: AuthUser) -> Json<Value> {
-    let selected = state.settings.read().expect("settings lock").encoder.clone();
+    let selected = state
+        .settings
+        .read()
+        .expect("settings lock")
+        .encoder
+        .clone();
     Json(state.jobs.encoding.status_json(&selected))
 }
 
@@ -92,7 +109,10 @@ async fn select_encoding(
         body.encoder.as_str(),
         "software" | "auto" | "videotoolbox" | "qsv" | "vaapi" | "nvenc"
     ) {
-        return Err(ApiError::bad_request("无效的编码器选项", "encoder_unsupported"));
+        return Err(ApiError::bad_request(
+            "无效的编码器选项",
+            "encoder_unsupported",
+        ));
     }
     let payload = json!({ "encoder": body.encoder }).to_string();
     state.db.write(|conn| {
@@ -121,12 +141,20 @@ async fn frame_screenshot(
     Query(query): Query<FrameQuery>,
 ) -> ApiResult<Response> {
     if !query.t.is_finite() || query.t < 0.0 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "时间点无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "时间点无效",
+        ));
     }
     let settings = state.settings.read().expect("settings lock").clone();
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let src = settings.resolve_media_path(&video.file_path);
-    let out = settings.tmp_dir().join(format!("frame-{}.jpg", Uuid::new_v4().simple()));
+    let out = settings
+        .tmp_dir()
+        .join(format!("frame-{}.jpg", Uuid::new_v4().simple()));
     extract_frame(&settings.ffmpeg, &src, query.t, &out, None)
         .await
         .map_err(|e| ApiError::bad_request(&e.to_string(), "frame_extract_failed"))?;
@@ -150,10 +178,16 @@ async fn set_cover(
     Json(body): Json<CoverBody>,
 ) -> ApiResult<Json<Value>> {
     if !body.time.is_finite() || body.time < 0.0 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "封面时间点无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "封面时间点无效",
+        ));
     }
     let settings = state.settings.read().expect("settings lock").clone();
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let src = settings.resolve_media_path(&video.file_path);
     let derived = settings.derived_dir().join(&video_id);
     fs::create_dir_all(&derived)?;
@@ -192,7 +226,9 @@ async fn upload_cover(
     mut multipart: Multipart,
 ) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let _ = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let _ = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let mut data: Option<Vec<u8>> = None;
     while let Some(field) = multipart
         .next_field()
@@ -213,7 +249,9 @@ async fn upload_cover(
     };
     let derived = settings.derived_dir().join(&video_id);
     fs::create_dir_all(&derived)?;
-    let tmp_in = settings.tmp_dir().join(format!("cover-in-{}", Uuid::new_v4().simple()));
+    let tmp_in = settings
+        .tmp_dir()
+        .join(format!("cover-in-{}", Uuid::new_v4().simple()));
     let tmp_out = derived.join(format!(".poster-{}.jpg", Uuid::new_v4().simple()));
     tokio::fs::write(&tmp_in, &bytes).await?;
     let status = tokio::process::Command::new(&settings.ffmpeg)
@@ -228,7 +266,10 @@ async fn upload_cover(
         Ok(s) if s.success() && tmp_out.is_file() => {}
         _ => {
             let _ = fs::remove_file(&tmp_out);
-            return Err(ApiError::bad_request("封面图片无法解码", "image_decode_failed"));
+            return Err(ApiError::bad_request(
+                "封面图片无法解码",
+                "image_decode_failed",
+            ));
         }
     }
     fs::rename(&tmp_out, derived.join("poster.jpg"))?;
@@ -270,7 +311,9 @@ async fn video_timing(
     Query(query): Query<TimingQuery>,
 ) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let sig = video_signature(&settings, &video)?;
     let src = settings.resolve_media_path(&video.file_path);
     let cache = settings.derived_dir().join(&video_id).join("timing.json");
@@ -315,7 +358,9 @@ async fn reprocess_video(
     _auth: AuthUser,
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let _ = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let _ = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     state.db.write(|conn| {
         conn.execute(
             "UPDATE videos SET status = 'processing', error = NULL WHERE id = ?1",
@@ -335,7 +380,9 @@ async fn submit_integrity(
     _auth: AuthUser,
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let _ = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let _ = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let job = state
         .jobs
         .submit("integrity", json!({}), vec![video_id], 0, "排队检查完整性")?;
@@ -348,7 +395,9 @@ async fn regenerate_sprite(
     _auth: AuthUser,
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let _ = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let _ = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let job = state
         .jobs
         .submit("sprite", json!({}), vec![video_id], 1, "排队生成缩略图")?;
@@ -368,9 +417,8 @@ async fn regenerate_many_sprites(
     Json(body): Json<BatchSpriteBody>,
 ) -> ApiResult<Json<Value>> {
     let ids: Vec<String> = state.db.read(|conn| {
-        let mut stmt = conn.prepare(
-            "SELECT id FROM videos WHERE deleted_at IS NULL AND status = 'ready'",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT id FROM videos WHERE deleted_at IS NULL AND status = 'ready'")?;
         let all: Vec<String> = stmt
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
@@ -380,7 +428,9 @@ async fn regenerate_many_sprites(
         })
     })?;
     for vid in &ids {
-        let _ = state.jobs.submit("sprite", json!({}), vec![vid.clone()], 0, "排队生成缩略图");
+        let _ = state
+            .jobs
+            .submit("sprite", json!({}), vec![vid.clone()], 0, "排队生成缩略图");
     }
     Ok(Json(json!({ "submitted": ids.len(), "skipped": 0 })))
 }
@@ -409,9 +459,8 @@ async fn probe_status(State(state): State<AppState>, _auth: AuthUser) -> ApiResu
 
 async fn probe_backfill(State(state): State<AppState>, _auth: AuthUser) -> ApiResult<Json<Value>> {
     let ids: Vec<String> = state.db.read(|conn| {
-        let mut stmt = conn.prepare(
-            "SELECT id, meta FROM videos WHERE deleted_at IS NULL AND status = 'ready'",
-        )?;
+        let mut stmt = conn
+            .prepare("SELECT id, meta FROM videos WHERE deleted_at IS NULL AND status = 'ready'")?;
         let mut out = Vec::new();
         for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
             let (id, raw) = row?;
@@ -422,7 +471,9 @@ async fn probe_backfill(State(state): State<AppState>, _auth: AuthUser) -> ApiRe
         Ok(out)
     })?;
     for vid in &ids {
-        let _ = state.jobs.submit("probe", json!({}), vec![vid.clone()], 0, "补全媒体信息");
+        let _ = state
+            .jobs
+            .submit("probe", json!({}), vec![vid.clone()], 0, "补全媒体信息");
     }
     Ok(Json(json!({ "submitted": ids.len(), "skipped": 0 })))
 }
@@ -434,7 +485,9 @@ async fn submit_crop_detect(
     _auth: AuthUser,
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let _ = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let _ = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let job = state.jobs.submit(
         "analysis",
         json!({ "analysis": "crop_detect" }),
@@ -460,7 +513,9 @@ async fn submit_silence_detect(
     Path(video_id): Path<String>,
     body: Option<Json<SilenceBody>>,
 ) -> ApiResult<Json<Value>> {
-    let _ = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let _ = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let b = body.map(|Json(v)| v).unwrap_or_default();
     let job = state.jobs.submit(
         "analysis",
@@ -493,7 +548,10 @@ fn needs_playable_copy(video: &VideoRow, hevc: bool) -> bool {
     );
     let ok_container = matches!(video.container.as_str(), "mp4" | "mov" | "webm");
     let ok_video = matches!(video.video_codec.as_str(), "h264" | "vp8" | "vp9" | "av1")
-        || (hevc && video.video_codec == "hevc" && !is_hdr && matches!(video.container.as_str(), "mp4" | "mov"));
+        || (hevc
+            && video.video_codec == "hevc"
+            && !is_hdr
+            && matches!(video.container.as_str(), "mp4" | "mov"));
     !(ok_container && ok_video && !is_hdr)
 }
 
@@ -504,16 +562,29 @@ async fn playback_cache_status(
     Query(q): Query<HevcQuery>,
 ) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let is_hevc = q.hevc && video.video_codec == "hevc";
     let kind = if is_hevc { "hevc" } else { "h264" };
     let rel = if is_hevc {
-        video.meta.get("hevc_playable_path").and_then(|v| v.as_str()).map(str::to_string)
+        video
+            .meta
+            .get("hevc_playable_path")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
     } else {
         video.playable_path.clone()
     };
-    let copy_path = rel.as_deref().map(|r| settings.resolve_media_path(r)).filter(|p| p.is_file());
-    let size = copy_path.as_ref().and_then(|p| fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(0);
+    let copy_path = rel
+        .as_deref()
+        .map(|r| settings.resolve_media_path(r))
+        .filter(|p| p.is_file());
+    let size = copy_path
+        .as_ref()
+        .and_then(|p| fs::metadata(p).ok())
+        .map(|m| m.len())
+        .unwrap_or(0);
     let required = needs_playable_copy(&video, q.hevc);
 
     let latest_job = state.db.read(|conn| {
@@ -546,8 +617,14 @@ async fn submit_playback_cache(
     Path(video_id): Path<String>,
     Query(q): Query<HevcQuery>,
 ) -> ApiResult<Json<Value>> {
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
-    let kind = if q.hevc && video.video_codec == "hevc" { "hevc" } else { "h264" };
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let kind = if q.hevc && video.video_codec == "hevc" {
+        "hevc"
+    } else {
+        "h264"
+    };
     let job = state.jobs.submit(
         "playable",
         json!({ "variant": kind }),
@@ -589,7 +666,10 @@ async fn clear_playback_cache(
 
 // ------------------------------------------------------------------ HLS
 
-fn hls_prefs_json(conn: &rusqlite::Connection, settings: &crate::config::Settings) -> rusqlite::Result<Value> {
+fn hls_prefs_json(
+    conn: &rusqlite::Connection,
+    settings: &crate::config::Settings,
+) -> rusqlite::Result<Value> {
     let (count, size): (i64, i64) = conn.query_row(
         "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM hls_packages",
         [],
@@ -651,7 +731,9 @@ async fn clear_all_hls(State(state): State<AppState>, _auth: AuthUser) -> ApiRes
     let settings = state.settings.read().expect("settings lock").clone();
     let cleared = state.db.write(|conn| {
         let mut stmt = conn.prepare("SELECT video_id FROM hls_packages")?;
-        let vids: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let vids: Vec<String> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         drop(stmt);
         let n = vids.len();
         conn.execute("DELETE FROM hls_packages", [])?;
@@ -669,7 +751,9 @@ async fn get_hls(
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let sig = video_signature(&settings, &video)?;
 
     let res = state.db.read(|conn| {
@@ -722,7 +806,9 @@ async fn submit_hls(
     if !settings.hls_enabled {
         return Err(ApiError::conflict("HLS 自适应播放未启用", "hls_disabled"));
     }
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let sig = video_signature(&settings, &video)?;
     let job = state.jobs.submit(
         "hls",
@@ -794,7 +880,9 @@ async fn get_scenes(
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let sig = video_signature(&settings, &video)?;
 
     let res = state.db.read(|conn| {
@@ -857,7 +945,9 @@ async fn submit_scenes(
     body: Option<Json<SceneBody>>,
 ) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, false)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, false)))??;
     let b = body.map(|Json(v)| v).unwrap_or_default();
     let job = state.jobs.submit(
         "scenes",
@@ -906,7 +996,9 @@ async fn list_duplicates(
         let mut stmt = conn.prepare(&sql)?;
         let mut groups: BTreeMap<String, Vec<VideoRow>> = BTreeMap::new();
         let mut hash_map: HashMap<String, String> = HashMap::new();
-        let rows = stmt.query_map([], |r| Ok((VideoRow::from_row(r)?, r.get::<_, String>(37)?)))?;
+        let rows = stmt.query_map([], |r| {
+            Ok((VideoRow::from_row(r)?, r.get::<_, String>(37)?))
+        })?;
         let mut fingerprinted = 0usize;
         for row in rows {
             let (v, sha) = row?;
@@ -942,7 +1034,11 @@ async fn list_duplicates(
         }
         let total = dup_groups.len();
         let offset = (page - 1) * page_size;
-        let items: Vec<Value> = dup_groups.into_iter().skip(offset).take(page_size).collect();
+        let items: Vec<Value> = dup_groups
+            .into_iter()
+            .skip(offset)
+            .take(page_size)
+            .collect();
         Ok(json!({
             "items": items,
             "total": total,
@@ -964,7 +1060,8 @@ async fn scan_duplicates(State(state): State<AppState>, _auth: AuthUser) -> ApiR
         let mut stmt = conn.prepare(
             "SELECT id FROM videos WHERE status = 'ready' AND deleted_at IS NULL ORDER BY id ASC",
         )?;
-        stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()
+        stmt.query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()
     })?;
     let job = state
         .jobs

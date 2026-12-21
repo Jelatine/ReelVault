@@ -19,7 +19,10 @@ use crate::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/smart-folders", get(list_smart_folders).post(create_smart_folder))
+        .route(
+            "/api/smart-folders",
+            get(list_smart_folders).post(create_smart_folder),
+        )
         .route(
             "/api/smart-folders/{folder_id}",
             patch(update_smart_folder).delete(delete_smart_folder),
@@ -47,11 +50,19 @@ struct PageQuery {
 
 fn validate_filters(filters: &Value) -> ApiResult<()> {
     let Some(obj) = filters.as_object() else {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "筛选条件无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "筛选条件无效",
+        ));
     };
     if let Some(q) = obj.get("q").and_then(|v| v.as_str()) {
         if q.chars().count() > 512 {
-            return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "搜索词过长"));
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "validation_error",
+                "搜索词过长",
+            ));
         }
         parse_search(q)?;
     }
@@ -72,7 +83,10 @@ fn map_conflict(err: rusqlite::Error) -> ApiError {
     ApiError::from(err)
 }
 
-async fn list_smart_folders(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Json<Vec<Value>>> {
+async fn list_smart_folders(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> ApiResult<Json<Vec<Value>>> {
     let items = state.db.read(|conn| {
         let mut stmt = conn.prepare(
             "SELECT id, name, filters FROM smart_folders WHERE user_id = ?1 ORDER BY name ASC",
@@ -98,7 +112,11 @@ async fn create_smart_folder(
 ) -> ApiResult<Json<Value>> {
     let name = body.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 128 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "名称无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "名称无效",
+        ));
     }
     validate_filters(&body.filters)?;
     let now = format_sqlite_dt(Utc::now());
@@ -113,7 +131,9 @@ async fn create_smart_folder(
             Ok(conn.last_insert_rowid())
         })
         .map_err(map_conflict)?;
-    Ok(Json(json!({ "id": id, "name": name, "filters": body.filters })))
+    Ok(Json(
+        json!({ "id": id, "name": name, "filters": body.filters }),
+    ))
 }
 
 async fn update_smart_folder(
@@ -129,7 +149,11 @@ async fn update_smart_folder(
         Some(n) => {
             let t = n.trim().to_string();
             if t.is_empty() || t.chars().count() > 128 {
-                return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "名称无效"));
+                return Err(ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "validation_error",
+                    "名称无效",
+                ));
             }
             Some(t)
         }
@@ -174,7 +198,10 @@ async fn delete_smart_folder(
         )
     })?;
     if deleted == 0 {
-        return Err(ApiError::not_found("智能文件夹不存在", "smart_folder_not_found"));
+        return Err(ApiError::not_found(
+            "智能文件夹不存在",
+            "smart_folder_not_found",
+        ));
     }
     Ok(Json(json!({ "ok": true })))
 }
@@ -185,22 +212,27 @@ async fn folder_videos(
     Path(folder_id): Path<i64>,
     Query(paging): Query<PageQuery>,
 ) -> ApiResult<Json<Value>> {
-    let res = state.db.read(|conn| -> rusqlite::Result<ApiResult<Value>> {
-        let raw: Option<String> = conn
-            .query_row(
-                "SELECT filters FROM smart_folders WHERE id = ?1 AND user_id = ?2",
-                params![folder_id, auth.user_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let Some(raw) = raw else {
-            return Ok(Err(ApiError::not_found("智能文件夹不存在", "smart_folder_not_found")));
-        };
-        let mut q: ListVideosQuery = serde_json::from_str(&raw).unwrap_or_default();
-        q.trash = false;
-        q.page = paging.page;
-        q.page_size = paging.page_size;
-        Ok(query_videos(conn, &q))
-    })??;
+    let res = state
+        .db
+        .read(|conn| -> rusqlite::Result<ApiResult<Value>> {
+            let raw: Option<String> = conn
+                .query_row(
+                    "SELECT filters FROM smart_folders WHERE id = ?1 AND user_id = ?2",
+                    params![folder_id, auth.user_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(raw) = raw else {
+                return Ok(Err(ApiError::not_found(
+                    "智能文件夹不存在",
+                    "smart_folder_not_found",
+                )));
+            };
+            let mut q: ListVideosQuery = serde_json::from_str(&raw).unwrap_or_default();
+            q.trash = false;
+            q.page = paging.page;
+            q.page_size = paging.page_size;
+            Ok(query_videos(conn, &q))
+        })??;
     Ok(Json(res))
 }

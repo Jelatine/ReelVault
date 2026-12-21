@@ -12,9 +12,7 @@ fn maybe_run_cli() -> Option<i32> {
     }
     let sub = args.get(2).map(String::as_str).unwrap_or("");
     let get_flag = |flag: &str| -> Option<String> {
-        args.windows(2)
-            .find(|w| w[0] == flag)
-            .map(|w| w[1].clone())
+        args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
     };
     let has_flag = |flag: &str| args.iter().any(|a| a == flag);
 
@@ -38,13 +36,20 @@ fn maybe_run_cli() -> Option<i32> {
         }
         "restore" => {
             let Some(archive) = get_flag("--archive") else {
-                eprintln!("usage: reelvault backup restore --archive <zip> --data-dir <dir> [--replace]");
+                eprintln!(
+                    "usage: reelvault backup restore --archive <zip> --data-dir <dir> [--replace]"
+                );
                 return Some(2);
             };
             let data_dir = get_flag("--data-dir")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| Settings::load().map(|s| s.data_dir).unwrap_or_else(|_| PathBuf::from("./data")));
-            match backup::restore_backup(&PathBuf::from(archive), &data_dir, has_flag("--replace")) {
+                .unwrap_or_else(|| {
+                    Settings::load()
+                        .map(|s| s.data_dir)
+                        .unwrap_or_else(|_| PathBuf::from("./data"))
+                });
+            match backup::restore_backup(&PathBuf::from(archive), &data_dir, has_flag("--replace"))
+            {
                 Ok(cfg) => {
                     println!("restored successfully; config written to {}", cfg.display());
                     Some(0)
@@ -69,7 +74,9 @@ async fn main() {
     }
 
     fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
         .init();
 
     let settings = match Settings::load() {

@@ -23,7 +23,10 @@ pub fn router() -> Router<AppState> {
             "/api/videos/{video_id}/playback",
             get(get_playback).put(save_playback),
         )
-        .route("/api/videos/{video_id}/playback/start", post(start_playback))
+        .route(
+            "/api/videos/{video_id}/playback/start",
+            post(start_playback),
+        )
 }
 
 #[derive(Deserialize)]
@@ -150,7 +153,13 @@ async fn start_playback(
     auth: AuthUser,
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(record_playback(&state, auth.user_id, &video_id, None, true)?))
+    Ok(Json(record_playback(
+        &state,
+        auth.user_id,
+        &video_id,
+        None,
+        true,
+    )?))
 }
 
 async fn save_playback(

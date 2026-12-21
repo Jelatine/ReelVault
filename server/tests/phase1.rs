@@ -52,7 +52,14 @@ async fn req_json(
     (status, json)
 }
 
-fn seed_video(state: &AppState, id: &str, title: &str, folder_id: Option<i64>, rating: i64, size: usize) {
+fn seed_video(
+    state: &AppState,
+    id: &str,
+    title: &str,
+    folder_id: Option<i64>,
+    rating: i64,
+    size: usize,
+) {
     let settings = state.settings.read().unwrap().clone();
     let rel = format!("library/{id}.mp4");
     let path = settings.resolve_media_path(&rel);
@@ -75,14 +82,32 @@ async fn folders_tags_videos_search_collections_bookmarks_playback_and_streaming
     let (_dir, state, app) = setup_app();
 
     // 1. Folders CRUD + cycle protection
-    let (s, parent) = req_json(&app, Method::POST, "/api/folders", Some(json!({ "name": "旅行" }))).await;
+    let (s, parent) = req_json(
+        &app,
+        Method::POST,
+        "/api/folders",
+        Some(json!({ "name": "旅行" })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     let pid = parent["id"].as_i64().unwrap();
-    let (s, child) = req_json(&app, Method::POST, "/api/folders", Some(json!({ "name": "日本", "parent_id": pid }))).await;
+    let (s, child) = req_json(
+        &app,
+        Method::POST,
+        "/api/folders",
+        Some(json!({ "name": "日本", "parent_id": pid })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     let cid = child["id"].as_i64().unwrap();
 
-    let (s, err) = req_json(&app, Method::PATCH, &format!("/api/folders/{pid}"), Some(json!({ "parent_id": cid, "move": true }))).await;
+    let (s, err) = req_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/folders/{pid}"),
+        Some(json!({ "parent_id": cid, "move": true })),
+    )
+    .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert_eq!(err["code"], "folder_cycle");
 
@@ -93,10 +118,22 @@ async fn folders_tags_videos_search_collections_bookmarks_playback_and_streaming
     seed_video(&state, v2, "家庭聚会", Some(pid), 3, 1024 * 32);
 
     // 2. Tags + update video + merge tag
-    let (s, t1) = req_json(&app, Method::POST, "/api/tags", Some(json!({ "name": "精选", "color": "#ff00aa" }))).await;
+    let (s, t1) = req_json(
+        &app,
+        Method::POST,
+        "/api/tags",
+        Some(json!({ "name": "精选", "color": "#ff00aa" })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(t1["initial"], "J");
-    let (s, t2) = req_json(&app, Method::POST, "/api/tags", Some(json!({ "name": "年度精选" }))).await;
+    let (s, t2) = req_json(
+        &app,
+        Method::POST,
+        "/api/tags",
+        Some(json!({ "name": "年度精选" })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
 
     let (s, updated) = req_json(
@@ -133,7 +170,13 @@ async fn folders_tags_videos_search_collections_bookmarks_playback_and_streaming
     assert_eq!(list["items"][0]["id"], v1);
 
     // Suggestions + recent search
-    let (s, _) = req_json(&app, Method::POST, "/api/search/recent", Some(json!({ "query": "tag:年度精选" }))).await;
+    let (s, _) = req_json(
+        &app,
+        Method::POST,
+        "/api/search/recent",
+        Some(json!({ "query": "tag:年度精选" })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     let (s, sugg) = req_json(&app, Method::GET, "/api/search/suggestions?q=djlx", None).await;
     assert_eq!(s, StatusCode::OK);
@@ -194,12 +237,24 @@ async fn folders_tags_videos_search_collections_bookmarks_playback_and_streaming
     .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(bm["kind"], "chapter");
-    let (s, bms) = req_json(&app, Method::GET, &format!("/api/videos/{v1}/bookmarks"), None).await;
+    let (s, bms) = req_json(
+        &app,
+        Method::GET,
+        &format!("/api/videos/{v1}/bookmarks"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(bms["chapters"].as_array().unwrap().len(), 1);
 
     // 8. Playback + dashboard continue_watching
-    let (s, _) = req_json(&app, Method::POST, &format!("/api/videos/{v1}/playback/start"), None).await;
+    let (s, _) = req_json(
+        &app,
+        Method::POST,
+        &format!("/api/videos/{v1}/playback/start"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     let (s, pb) = req_json(
         &app,
@@ -227,19 +282,34 @@ async fn folders_tags_videos_search_collections_bookmarks_playback_and_streaming
     req.extensions_mut().insert(ConnectInfo(peer()));
     let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
-    assert_eq!(resp.headers().get(header::CONTENT_RANGE).unwrap(), "bytes 100-199/65536");
+    assert_eq!(
+        resp.headers().get(header::CONTENT_RANGE).unwrap(),
+        "bytes 100-199/65536"
+    );
     let body = resp.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(body.len(), 100);
 
     // 10. Local play settings on loopback
-    let (s, lp) = req_json(&app, Method::PUT, "/api/local-play/settings", Some(json!({ "player": "mpv" }))).await;
+    let (s, lp) = req_json(
+        &app,
+        Method::PUT,
+        "/api/local-play/settings",
+        Some(json!({ "player": "mpv" })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(lp["supports_seek"], true);
 
     // 11. Trash + restore + batch delete + empty trash
     let (s, _) = req_json(&app, Method::DELETE, &format!("/api/videos/{v2}"), None).await;
     assert_eq!(s, StatusCode::OK);
-    let (s, _) = req_json(&app, Method::POST, &format!("/api/videos/{v2}/restore"), None).await;
+    let (s, _) = req_json(
+        &app,
+        Method::POST,
+        &format!("/api/videos/{v2}/restore"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     let (s, b) = req_json(
         &app,

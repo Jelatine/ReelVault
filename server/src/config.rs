@@ -4,8 +4,7 @@
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    env,
-    fs,
+    env, fs,
     path::{Path, PathBuf},
 };
 
@@ -281,10 +280,9 @@ impl Settings {
         {
             candidates.push(parent.join("static"));
         }
+        candidates.push(PathBuf::from("static"));
         candidates.push(PathBuf::from("frontend/dist"));
         candidates.push(PathBuf::from("../frontend/dist"));
-        candidates.push(PathBuf::from("backend/reelvault/static"));
-        candidates.push(PathBuf::from("../backend/reelvault/static"));
         candidates
             .into_iter()
             .find(|dir| dir.join("index.html").is_file())
@@ -308,9 +306,10 @@ impl Settings {
         {
             candidates.push(parent.join("resources/fonts/NotoSansCJKsc-Regular.otf"));
         }
-        candidates.push(PathBuf::from("server/resources/fonts/NotoSansCJKsc-Regular.otf"));
+        candidates.push(PathBuf::from(
+            "server/resources/fonts/NotoSansCJKsc-Regular.otf",
+        ));
         candidates.push(PathBuf::from("resources/fonts/NotoSansCJKsc-Regular.otf"));
-        candidates.push(PathBuf::from("backend/reelvault/resources/fonts/NotoSansCJKsc-Regular.otf"));
         candidates.into_iter().find(|p| p.is_file())
     }
 }

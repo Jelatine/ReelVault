@@ -95,8 +95,14 @@ impl FfmpegCapabilities {
         map.insert("silence_detect".into(), has_f("silencedetect"));
         map.insert("gif".into(), has_f("palettegen") && has_f("paletteuse"));
         map.insert("webp".into(), has_e("libwebp_anim") || has_e("libwebp"));
-        map.insert("h265".into(), has_e("libx265") || has_e("hevc_videotoolbox") || has_e("hevc_nvenc"));
-        map.insert("av1".into(), has_e("libsvtav1") || has_e("av1_nvenc") || has_e("av1_qsv") || has_e("av1_vaapi"));
+        map.insert(
+            "h265".into(),
+            has_e("libx265") || has_e("hevc_videotoolbox") || has_e("hevc_nvenc"),
+        );
+        map.insert(
+            "av1".into(),
+            has_e("libsvtav1") || has_e("av1_nvenc") || has_e("av1_qsv") || has_e("av1_vaapi"),
+        );
         map.insert("av1_two_pass".into(), self.av1_two_pass);
         map.insert("lossless_rotate".into(), self.lossless_rotate);
         map.insert("vmaf".into(), has_f("libvmaf"));
@@ -140,8 +146,18 @@ impl EncodingRuntime {
                 label: "Apple VideoToolbox",
                 supported: is_mac,
                 encoders: vec![
-                    EncoderProbe { name: "h264_videotoolbox".into(), compiled: false, usable: None, error: None },
-                    EncoderProbe { name: "hevc_videotoolbox".into(), compiled: false, usable: None, error: None },
+                    EncoderProbe {
+                        name: "h264_videotoolbox".into(),
+                        compiled: false,
+                        usable: None,
+                        error: None,
+                    },
+                    EncoderProbe {
+                        name: "hevc_videotoolbox".into(),
+                        compiled: false,
+                        usable: None,
+                        error: None,
+                    },
                 ],
             },
             EncoderFamily {
@@ -149,9 +165,24 @@ impl EncodingRuntime {
                 label: "NVIDIA NVENC",
                 supported: is_win || is_linux,
                 encoders: vec![
-                    EncoderProbe { name: "h264_nvenc".into(), compiled: false, usable: None, error: None },
-                    EncoderProbe { name: "hevc_nvenc".into(), compiled: false, usable: None, error: None },
-                    EncoderProbe { name: "av1_nvenc".into(), compiled: false, usable: None, error: None },
+                    EncoderProbe {
+                        name: "h264_nvenc".into(),
+                        compiled: false,
+                        usable: None,
+                        error: None,
+                    },
+                    EncoderProbe {
+                        name: "hevc_nvenc".into(),
+                        compiled: false,
+                        usable: None,
+                        error: None,
+                    },
+                    EncoderProbe {
+                        name: "av1_nvenc".into(),
+                        compiled: false,
+                        usable: None,
+                        error: None,
+                    },
                 ],
             },
             EncoderFamily {
@@ -159,9 +190,24 @@ impl EncodingRuntime {
                 label: "Intel QSV",
                 supported: is_win || is_linux,
                 encoders: vec![
-                    EncoderProbe { name: "h264_qsv".into(), compiled: false, usable: None, error: None },
-                    EncoderProbe { name: "hevc_qsv".into(), compiled: false, usable: None, error: None },
-                    EncoderProbe { name: "av1_qsv".into(), compiled: false, usable: None, error: None },
+                    EncoderProbe {
+                        name: "h264_qsv".into(),
+                        compiled: false,
+                        usable: None,
+                        error: None,
+                    },
+                    EncoderProbe {
+                        name: "hevc_qsv".into(),
+                        compiled: false,
+                        usable: None,
+                        error: None,
+                    },
+                    EncoderProbe {
+                        name: "av1_qsv".into(),
+                        compiled: false,
+                        usable: None,
+                        error: None,
+                    },
                 ],
             },
             EncoderFamily {
@@ -169,9 +215,24 @@ impl EncodingRuntime {
                 label: "Linux VAAPI",
                 supported: is_linux,
                 encoders: vec![
-                    EncoderProbe { name: "h264_vaapi".into(), compiled: false, usable: None, error: None },
-                    EncoderProbe { name: "hevc_vaapi".into(), compiled: false, usable: None, error: None },
-                    EncoderProbe { name: "av1_vaapi".into(), compiled: false, usable: None, error: None },
+                    EncoderProbe {
+                        name: "h264_vaapi".into(),
+                        compiled: false,
+                        usable: None,
+                        error: None,
+                    },
+                    EncoderProbe {
+                        name: "hevc_vaapi".into(),
+                        compiled: false,
+                        usable: None,
+                        error: None,
+                    },
+                    EncoderProbe {
+                        name: "av1_vaapi".into(),
+                        compiled: false,
+                        usable: None,
+                        error: None,
+                    },
                 ],
             },
         ];
@@ -230,7 +291,13 @@ impl EncodingRuntime {
             } else {
                 args.extend(["-pix_fmt".into(), "yuv420p".into()]);
             }
-            args.extend(["-c:v".into(), name.clone(), "-f".into(), "null".into(), "-".into()]);
+            args.extend([
+                "-c:v".into(),
+                name.clone(),
+                "-f".into(),
+                "null".into(),
+                "-".into(),
+            ]);
             let res = tokio::time::timeout(
                 Duration::from_secs(10),
                 Command::new(&ffmpeg).args(&args).output(),
@@ -330,20 +397,27 @@ pub async fn detect_capabilities(ffmpeg: &str) -> FfmpegCapabilities {
     let mut caps = FfmpegCapabilities::default();
     if let Ok(Ok(out)) = tokio::time::timeout(
         Duration::from_secs(10),
-        Command::new(ffmpeg).args(["-hide_banner", "-filters"]).output(),
+        Command::new(ffmpeg)
+            .args(["-hide_banner", "-filters"])
+            .output(),
     )
     .await
     {
         for line in String::from_utf8_lossy(&out.stdout).lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() >= 2 && parts[0].len() <= 4 && parts[0].chars().all(|c| ".TSC".contains(c)) {
+            if parts.len() >= 2
+                && parts[0].len() <= 4
+                && parts[0].chars().all(|c| ".TSC".contains(c))
+            {
                 caps.filters.insert(parts[1].to_string());
             }
         }
     }
     if let Ok(Ok(out)) = tokio::time::timeout(
         Duration::from_secs(10),
-        Command::new(ffmpeg).args(["-hide_banner", "-encoders"]).output(),
+        Command::new(ffmpeg)
+            .args(["-hide_banner", "-encoders"])
+            .output(),
     )
     .await
     {
@@ -356,7 +430,9 @@ pub async fn detect_capabilities(ffmpeg: &str) -> FfmpegCapabilities {
     }
     if let Ok(Ok(out)) = tokio::time::timeout(
         Duration::from_secs(10),
-        Command::new(ffmpeg).args(["-hide_banner", "-h", "long"]).output(),
+        Command::new(ffmpeg)
+            .args(["-hide_banner", "-h", "long"])
+            .output(),
     )
     .await
     {
@@ -372,7 +448,11 @@ pub async fn detect_capabilities(ffmpeg: &str) -> FfmpegCapabilities {
     caps
 }
 
-pub async fn run_ffprobe_json(ffprobe: &str, args: &[String], timeout_secs: u64) -> Result<Value, FfmpegError> {
+pub async fn run_ffprobe_json(
+    ffprobe: &str,
+    args: &[String],
+    timeout_secs: u64,
+) -> Result<Value, FfmpegError> {
     let fut = Command::new(ffprobe)
         .args(args)
         .stdin(Stdio::null())
@@ -451,12 +531,19 @@ where
         return Err(FfmpegError::Canceled);
     }
     let mut cmd = Command::new(ffmpeg);
-    cmd.args(["-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"])
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+    cmd.args([
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+    ])
+    .args(args)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .kill_on_drop(true);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
@@ -528,8 +615,7 @@ where
             Ok(Ok(None)) => break,
             Ok(Err(_)) => break,
             Err(_) => {
-                if stall_timeout_secs > 0
-                    && last_activity.elapsed().as_secs() >= stall_timeout_secs
+                if stall_timeout_secs > 0 && last_activity.elapsed().as_secs() >= stall_timeout_secs
                 {
                     let _ = child.kill().await;
                     let _ = child.wait().await;
@@ -541,7 +627,10 @@ where
         }
     }
 
-    let status = child.wait().await.map_err(|e| FfmpegError::Io(e.to_string()))?;
+    let status = child
+        .wait()
+        .await
+        .map_err(|e| FfmpegError::Io(e.to_string()))?;
     let stderr_text = stderr_task.await.unwrap_or_default();
     if control.is_canceled() {
         return Err(FfmpegError::Canceled);

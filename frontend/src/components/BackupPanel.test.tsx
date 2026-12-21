@@ -18,6 +18,6 @@ test('downloads an authenticated metadata archive and explains offline restore',
   await waitFor(() => expect(click).toHaveBeenCalledOnce())
   expect(fetchMock).toHaveBeenCalledWith('/api/system/backup', expect.objectContaining({ method: 'POST', headers: { 'X-Requested-With': 'ReelVault' } }))
   expect(create).toHaveBeenCalledOnce()
-  expect(screen.getByText(/python -m reelvault.backup restore/)).toBeTruthy()
+  expect(screen.getByText(/reelvault backup restore/)).toBeTruthy()
   click.mockRestore()
 })

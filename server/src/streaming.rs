@@ -96,7 +96,13 @@ fn parse_range(header: &str, size: u64, cap_open_end: bool) -> Option<ParsedRang
 fn encode_filename_header(filename: &str) -> String {
     let ascii_fallback: String = filename
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let mut encoded = String::new();
     for b in filename.as_bytes() {
@@ -117,9 +123,9 @@ pub async fn stream_file_response(
     download_filename: Option<&str>,
     cap_open_end: bool,
 ) -> ApiResult<Response> {
-    let meta = tokio::fs::metadata(path).await.map_err(|_| {
-        ApiError::not_found("媒体文件不存在", "file_not_found")
-    })?;
+    let meta = tokio::fs::metadata(path)
+        .await
+        .map_err(|_| ApiError::not_found("媒体文件不存在", "file_not_found"))?;
     if !meta.is_file() {
         return Err(ApiError::not_found("媒体文件不存在", "file_not_found"));
     }
@@ -149,7 +155,9 @@ pub async fn stream_file_response(
                     CONTENT_RANGE,
                     HeaderValue::from_str(&format!("bytes */{size}")).unwrap(),
                 );
-                return Ok((StatusCode::RANGE_NOT_SATISFIABLE, headers, Body::empty()).into_response());
+                return Ok(
+                    (StatusCode::RANGE_NOT_SATISFIABLE, headers, Body::empty()).into_response()
+                );
             }
             ParsedRange::Single { start, end } => {
                 let len = end - start + 1;
@@ -161,7 +169,12 @@ pub async fn stream_file_response(
                     CONTENT_RANGE,
                     HeaderValue::from_str(&format!("bytes {start}-{end}/{size}")).unwrap(),
                 );
-                return Ok((StatusCode::PARTIAL_CONTENT, headers, Body::from_stream(stream)).into_response());
+                return Ok((
+                    StatusCode::PARTIAL_CONTENT,
+                    headers,
+                    Body::from_stream(stream),
+                )
+                    .into_response());
             }
         }
     }

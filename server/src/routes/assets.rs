@@ -66,17 +66,17 @@ fn asset_in_use(conn: &rusqlite::Connection, asset_id: &str) -> rusqlite::Result
     )
 }
 
-async fn read_multipart_file(mut multipart: Multipart, max_bytes: usize) -> ApiResult<(String, Vec<u8>)> {
+async fn read_multipart_file(
+    mut multipart: Multipart,
+    max_bytes: usize,
+) -> ApiResult<(String, Vec<u8>)> {
     while let Some(field) = multipart
         .next_field()
         .await
         .map_err(|_| ApiError::bad_request("无效的上传表单", "bad_request"))?
     {
         if field.name() == Some("file") || field.file_name().is_some() {
-            let filename = field
-                .file_name()
-                .unwrap_or("asset")
-                .replace('\\', "/");
+            let filename = field.file_name().unwrap_or("asset").replace('\\', "/");
             let name = FsPath::new(&filename)
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -163,34 +163,52 @@ async fn upload_audio(
 
     let Ok(out) = probe else {
         let _ = fs::remove_file(&tmp);
-        return Err(ApiError::bad_request("音频文件无法读取", "audio_unreadable"));
+        return Err(ApiError::bad_request(
+            "音频文件无法读取",
+            "audio_unreadable",
+        ));
     };
     if !out.status.success() {
         let _ = fs::remove_file(&tmp);
-        return Err(ApiError::bad_request("音频文件无法读取", "audio_unreadable"));
+        return Err(ApiError::bad_request(
+            "音频文件无法读取",
+            "audio_unreadable",
+        ));
     }
-    let data: Value = serde_json::from_slice(&out.stdout)
-        .map_err(|_| {
-            let _ = fs::remove_file(&tmp);
-            ApiError::bad_request("音频文件无法读取", "audio_unreadable")
-        })?;
+    let data: Value = serde_json::from_slice(&out.stdout).map_err(|_| {
+        let _ = fs::remove_file(&tmp);
+        ApiError::bad_request("音频文件无法读取", "audio_unreadable")
+    })?;
     let audio_stream = data
         .get("streams")
         .and_then(|v| v.as_array())
-        .and_then(|arr| arr.iter().find(|s| s.get("codec_type").and_then(|v| v.as_str()) == Some("audio")));
+        .and_then(|arr| {
+            arr.iter()
+                .find(|s| s.get("codec_type").and_then(|v| v.as_str()) == Some("audio"))
+        });
     let Some(audio_stream) = audio_stream else {
         let _ = fs::remove_file(&tmp);
-        return Err(ApiError::bad_request("文件中没有音轨", "audio_track_missing"));
+        return Err(ApiError::bad_request(
+            "文件中没有音轨",
+            "audio_track_missing",
+        ));
     };
     let duration = data
         .get("format")
         .and_then(|f| f.get("duration"))
         .or_else(|| audio_stream.get("duration"))
-        .and_then(|v| v.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| v.as_f64()))
+        .and_then(|v| {
+            v.as_str()
+                .and_then(|s| s.parse::<f64>().ok())
+                .or_else(|| v.as_f64())
+        })
         .unwrap_or(0.0);
     if !duration.is_finite() || duration <= 0.0 {
         let _ = fs::remove_file(&tmp);
-        return Err(ApiError::bad_request("无法获取音频时长", "audio_duration_unavailable"));
+        return Err(ApiError::bad_request(
+            "无法获取音频时长",
+            "audio_duration_unavailable",
+        ));
     }
     let stream_index = audio_stream
         .get("index")
@@ -226,19 +244,24 @@ async fn stream_audio(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let rel = state.db.read(|conn| -> rusqlite::Result<ApiResult<String>> {
-        let path: Option<String> = conn
-            .query_row(
-                "SELECT file_path FROM media_assets WHERE id = ?1 AND kind = 'audio'",
-                [&asset_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        match path {
-            Some(p) => Ok(Ok(p)),
-            None => Ok(Err(ApiError::not_found("音频素材不存在", "audio_asset_not_found"))),
-        }
-    })??;
+    let rel = state
+        .db
+        .read(|conn| -> rusqlite::Result<ApiResult<String>> {
+            let path: Option<String> = conn
+                .query_row(
+                    "SELECT file_path FROM media_assets WHERE id = ?1 AND kind = 'audio'",
+                    [&asset_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match path {
+                Some(p) => Ok(Ok(p)),
+                None => Ok(Err(ApiError::not_found(
+                    "音频素材不存在",
+                    "audio_asset_not_found",
+                ))),
+            }
+        })??;
     let abs = settings.resolve_media_path(&rel);
     let mime = mime_guess::from_path(&abs).first_or_octet_stream();
     stream_file_response(&abs, &headers, mime.as_ref(), "private", None, false).await
@@ -250,33 +273,41 @@ async fn delete_audio(
     Path(asset_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let rel = state.db.write(|conn| -> rusqlite::Result<ApiResult<String>> {
-        let path: Option<String> = conn
-            .query_row(
-                "SELECT file_path FROM media_assets WHERE id = ?1 AND kind = 'audio'",
-                [&asset_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let Some(p) = path else {
-            return Ok(Err(ApiError::not_found("音频素材不存在", "audio_asset_not_found")));
-        };
-        if asset_in_use(conn, &asset_id)? {
-            return Ok(Err(ApiError::conflict(
-                "素材被任务、编辑历史或预设引用，不能删除",
-                "asset_in_use",
-            )));
-        }
-        conn.execute("DELETE FROM media_assets WHERE id = ?1", [&asset_id])?;
-        Ok(Ok(p))
-    })??;
+    let rel = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<String>> {
+            let path: Option<String> = conn
+                .query_row(
+                    "SELECT file_path FROM media_assets WHERE id = ?1 AND kind = 'audio'",
+                    [&asset_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(p) = path else {
+                return Ok(Err(ApiError::not_found(
+                    "音频素材不存在",
+                    "audio_asset_not_found",
+                )));
+            };
+            if asset_in_use(conn, &asset_id)? {
+                return Ok(Err(ApiError::conflict(
+                    "素材被任务、编辑历史或预设引用，不能删除",
+                    "asset_in_use",
+                )));
+            }
+            conn.execute("DELETE FROM media_assets WHERE id = ?1", [&asset_id])?;
+            Ok(Ok(p))
+        })??;
     let _ = fs::remove_file(settings.resolve_media_path(&rel));
     Ok(Json(json!({ "ok": true })))
 }
 
 // ------------------------------------------------------------------ Images & Font
 
-async fn list_images(State(state): State<AppState>, _auth: AuthUser) -> ApiResult<Json<Vec<Value>>> {
+async fn list_images(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+) -> ApiResult<Json<Vec<Value>>> {
     let items = state.db.read(|conn| {
         let mut stmt = conn.prepare(
             "SELECT id, name, size FROM media_assets WHERE kind = 'image' ORDER BY created_at DESC",
@@ -298,12 +329,18 @@ async fn list_images(State(state): State<AppState>, _auth: AuthUser) -> ApiResul
 async fn bundled_font(State(state): State<AppState>, _auth: AuthUser) -> ApiResult<Response> {
     let settings = state.settings.read().expect("settings lock").clone();
     let Some(font) = settings.resolve_font_path() else {
-        return Err(ApiError::not_found("内置中文字体缺失", "bundled_font_missing"));
+        return Err(ApiError::not_found(
+            "内置中文字体缺失",
+            "bundled_font_missing",
+        ));
     };
     let bytes = tokio::fs::read(&font).await?;
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("font/otf"));
-    headers.insert(CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+    headers.insert(
+        CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=86400"),
+    );
     Ok((StatusCode::OK, headers, bytes).into_response())
 }
 
@@ -383,19 +420,24 @@ async fn stream_image(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let rel = state.db.read(|conn| -> rusqlite::Result<ApiResult<String>> {
-        let path: Option<String> = conn
-            .query_row(
-                "SELECT file_path FROM media_assets WHERE id = ?1 AND kind = 'image'",
-                [&asset_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        match path {
-            Some(p) => Ok(Ok(p)),
-            None => Ok(Err(ApiError::not_found("图片素材不存在", "image_asset_not_found"))),
-        }
-    })??;
+    let rel = state
+        .db
+        .read(|conn| -> rusqlite::Result<ApiResult<String>> {
+            let path: Option<String> = conn
+                .query_row(
+                    "SELECT file_path FROM media_assets WHERE id = ?1 AND kind = 'image'",
+                    [&asset_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match path {
+                Some(p) => Ok(Ok(p)),
+                None => Ok(Err(ApiError::not_found(
+                    "图片素材不存在",
+                    "image_asset_not_found",
+                ))),
+            }
+        })??;
     let abs = settings.resolve_media_path(&rel);
     stream_file_response(&abs, &headers, "image/png", "private", None, false).await
 }
@@ -406,26 +448,31 @@ async fn delete_image(
     Path(asset_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let rel = state.db.write(|conn| -> rusqlite::Result<ApiResult<String>> {
-        let path: Option<String> = conn
-            .query_row(
-                "SELECT file_path FROM media_assets WHERE id = ?1 AND kind = 'image'",
-                [&asset_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let Some(p) = path else {
-            return Ok(Err(ApiError::not_found("图片素材不存在", "image_asset_not_found")));
-        };
-        if asset_in_use(conn, &asset_id)? {
-            return Ok(Err(ApiError::conflict(
-                "图片被任务、编辑历史或预设引用，不能删除",
-                "asset_in_use",
-            )));
-        }
-        conn.execute("DELETE FROM media_assets WHERE id = ?1", [&asset_id])?;
-        Ok(Ok(p))
-    })??;
+    let rel = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<String>> {
+            let path: Option<String> = conn
+                .query_row(
+                    "SELECT file_path FROM media_assets WHERE id = ?1 AND kind = 'image'",
+                    [&asset_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(p) = path else {
+                return Ok(Err(ApiError::not_found(
+                    "图片素材不存在",
+                    "image_asset_not_found",
+                )));
+            };
+            if asset_in_use(conn, &asset_id)? {
+                return Ok(Err(ApiError::conflict(
+                    "图片被任务、编辑历史或预设引用，不能删除",
+                    "asset_in_use",
+                )));
+            }
+            conn.execute("DELETE FROM media_assets WHERE id = ?1", [&asset_id])?;
+            Ok(Ok(p))
+        })??;
     let _ = fs::remove_file(settings.resolve_media_path(&rel));
     Ok(Json(json!({ "ok": true })))
 }
@@ -446,10 +493,16 @@ fn parse_cube_meta(data: &[u8]) -> Result<Value, String> {
             title = Some(rest.trim().trim_matches('"').to_string());
         } else if let Some(rest) = line.strip_prefix("LUT_3D_SIZE") {
             dim = 3;
-            size = rest.trim().parse().map_err(|_| "LUT_3D_SIZE 无效".to_string())?;
+            size = rest
+                .trim()
+                .parse()
+                .map_err(|_| "LUT_3D_SIZE 无效".to_string())?;
         } else if let Some(rest) = line.strip_prefix("LUT_1D_SIZE") {
             dim = 1;
-            size = rest.trim().parse().map_err(|_| "LUT_1D_SIZE 无效".to_string())?;
+            size = rest
+                .trim()
+                .parse()
+                .map_err(|_| "LUT_1D_SIZE 无效".to_string())?;
         }
     }
     if dim == 0 || size < 2 {
@@ -528,26 +581,31 @@ async fn delete_lut(
     Path(asset_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let settings = state.settings.read().expect("settings lock").clone();
-    let rel = state.db.write(|conn| -> rusqlite::Result<ApiResult<String>> {
-        let path: Option<String> = conn
-            .query_row(
-                "SELECT file_path FROM media_assets WHERE id = ?1 AND kind = 'lut'",
-                [&asset_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let Some(p) = path else {
-            return Ok(Err(ApiError::not_found("LUT 素材不存在", "lut_asset_not_found")));
-        };
-        if asset_in_use(conn, &asset_id)? {
-            return Ok(Err(ApiError::conflict(
-                "LUT 被任务、编辑历史或预设引用，不能删除",
-                "asset_in_use",
-            )));
-        }
-        conn.execute("DELETE FROM media_assets WHERE id = ?1", [&asset_id])?;
-        Ok(Ok(p))
-    })??;
+    let rel = state
+        .db
+        .write(|conn| -> rusqlite::Result<ApiResult<String>> {
+            let path: Option<String> = conn
+                .query_row(
+                    "SELECT file_path FROM media_assets WHERE id = ?1 AND kind = 'lut'",
+                    [&asset_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(p) = path else {
+                return Ok(Err(ApiError::not_found(
+                    "LUT 素材不存在",
+                    "lut_asset_not_found",
+                )));
+            };
+            if asset_in_use(conn, &asset_id)? {
+                return Ok(Err(ApiError::conflict(
+                    "LUT 被任务、编辑历史或预设引用，不能删除",
+                    "asset_in_use",
+                )));
+            }
+            conn.execute("DELETE FROM media_assets WHERE id = ?1", [&asset_id])?;
+            Ok(Ok(p))
+        })??;
     let _ = fs::remove_file(settings.resolve_media_path(&rel));
     Ok(Json(json!({ "ok": true })))
 }

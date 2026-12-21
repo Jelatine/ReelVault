@@ -223,7 +223,13 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     assert_eq!(trim_done["status"], "succeeded", "trim failed: {trim_done}");
     let trimmed_id = trim_done["result_video_id"].as_str().unwrap().to_string();
 
-    let (s, trimmed_v) = req_json(&app, Method::GET, &format!("/api/videos/{trimmed_id}"), None).await;
+    let (s, trimmed_v) = req_json(
+        &app,
+        Method::GET,
+        &format!("/api/videos/{trimmed_id}"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(trimmed_v["title"], "Trimmed A");
     assert_eq!(trimmed_v["source_video_id"], vid_a);
@@ -248,7 +254,10 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     .await;
     assert_eq!(s, StatusCode::OK, "recreate failed: {replay_job}");
     let replay_done = wait_job_done(&app, replay_job["id"].as_str().unwrap()).await;
-    assert_eq!(replay_done["status"], "succeeded", "replay job failed: {replay_done}");
+    assert_eq!(
+        replay_done["status"], "succeeded",
+        "replay job failed: {replay_done}"
+    );
     assert_ne!(replay_done["result_video_id"].as_str().unwrap(), trimmed_id);
 
     // 4. Compress with measure_quality=true (verifies SSIM/VMAF scoring)
@@ -264,7 +273,10 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     .await;
     assert_eq!(s, StatusCode::OK);
     let comp_done = wait_job_done(&app, job["id"].as_str().unwrap()).await;
-    assert_eq!(comp_done["status"], "succeeded", "compress failed: {comp_done}");
+    assert_eq!(
+        comp_done["status"], "succeeded",
+        "compress failed: {comp_done}"
+    );
     assert!(
         comp_done["params"]["quality"]["score"].is_number(),
         "expected quality metrics in params: {comp_done}"
@@ -289,7 +301,10 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     .await;
     assert_eq!(s, StatusCode::OK);
     let mixed_done = wait_job_done(&app, job["id"].as_str().unwrap()).await;
-    assert_eq!(mixed_done["status"], "succeeded", "mixed failed: {mixed_done}");
+    assert_eq!(
+        mixed_done["status"], "succeeded",
+        "mixed failed: {mixed_done}"
+    );
     let mixed_id = mixed_done["result_video_id"].as_str().unwrap();
     let (s, mixed_v) = req_json(&app, Method::GET, &format!("/api/videos/{mixed_id}"), None).await;
     assert_eq!(s, StatusCode::OK);
@@ -309,9 +324,13 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     .await;
     assert_eq!(s, StatusCode::OK);
     let merge_done = wait_job_done(&app, job["id"].as_str().unwrap()).await;
-    assert_eq!(merge_done["status"], "succeeded", "merge failed: {merge_done}");
+    assert_eq!(
+        merge_done["status"], "succeeded",
+        "merge failed: {merge_done}"
+    );
     let merged_id = merge_done["result_video_id"].as_str().unwrap();
-    let (s, merged_v) = req_json(&app, Method::GET, &format!("/api/videos/{merged_id}"), None).await;
+    let (s, merged_v) =
+        req_json(&app, Method::GET, &format!("/api/videos/{merged_id}"), None).await;
     assert_eq!(s, StatusCode::OK);
     assert!(merged_v["duration"].as_f64().unwrap() > 3.0);
 
@@ -334,7 +353,10 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     .await;
     assert_eq!(s, StatusCode::OK);
     let wm_done = wait_job_done(&app, job["id"].as_str().unwrap()).await;
-    assert_eq!(wm_done["status"], "succeeded", "watermark failed: {wm_done}");
+    assert_eq!(
+        wm_done["status"], "succeeded",
+        "watermark failed: {wm_done}"
+    );
 
     // 8. Extract Audio (mp3) + download endpoint
     let (s, job) = req_json(
@@ -349,7 +371,10 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     .await;
     assert_eq!(s, StatusCode::OK);
     let aud_done = wait_job_done(&app, job["id"].as_str().unwrap()).await;
-    assert_eq!(aud_done["status"], "succeeded", "extract_audio failed: {aud_done}");
+    assert_eq!(
+        aud_done["status"], "succeeded",
+        "extract_audio failed: {aud_done}"
+    );
     let (s, aud_bytes) = req_bytes(
         &app,
         Method::GET,
@@ -372,7 +397,10 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     .await;
     assert_eq!(s, StatusCode::OK);
     let gif_done = wait_job_done(&app, job["id"].as_str().unwrap()).await;
-    assert_eq!(gif_done["status"], "succeeded", "animation failed: {gif_done}");
+    assert_eq!(
+        gif_done["status"], "succeeded",
+        "animation failed: {gif_done}"
+    );
     let (s, gif_bytes) = req_bytes(
         &app,
         Method::GET,
@@ -380,7 +408,10 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     )
     .await;
     assert_eq!(s, StatusCode::OK);
-    assert!(gif_bytes.starts_with(b"GIF8"), "expected valid GIF magic header");
+    assert!(
+        gif_bytes.starts_with(b"GIF8"),
+        "expected valid GIF magic header"
+    );
 
     // 10. Batch edit using saved preset
     let (s, batch_jobs) = req_json(
@@ -419,7 +450,10 @@ async fn real_ffmpeg_edits_presets_batch_replace_and_recreate() {
     .await;
     assert_eq!(s, StatusCode::OK);
     let rep_done = wait_job_done(&app, job["id"].as_str().unwrap()).await;
-    assert_eq!(rep_done["status"], "succeeded", "replace failed: {rep_done}");
+    assert_eq!(
+        rep_done["status"], "succeeded",
+        "replace failed: {rep_done}"
+    );
     assert_eq!(rep_done["result_video_id"].as_str().unwrap(), vid_b);
 
     let (s, after_b) = req_json(&app, Method::GET, &format!("/api/videos/{vid_b}"), None).await;

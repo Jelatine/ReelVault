@@ -1,24 +1,15 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-.mypy_cache/
-.ruff_cache/
-.pytest_cache/
-*.egg-info/
-backend/reelvault/static/
-backend/data/
-
 # Node
 node_modules/
 frontend/dist/
 frontend/playwright-report/
 frontend/test-results/
 
-# Runtime data / build output
+# Rust build artifacts
+server/target/
+
+# Runtime data / release output
 data/
 dist/
-server/target/
 *.log
 .env
 .DS_Store

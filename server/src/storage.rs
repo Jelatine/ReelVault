@@ -22,7 +22,11 @@ pub fn upload_bytes(size: u64, settings: &Settings) -> u64 {
     size.saturating_mul(copies).saturating_add(32 * MIB)
 }
 
-pub fn upload_requirements(size: u64, storage_id: &str, settings: &Settings) -> HashMap<String, u64> {
+pub fn upload_requirements(
+    size: u64,
+    storage_id: &str,
+    settings: &Settings,
+) -> HashMap<String, u64> {
     let mut map = HashMap::new();
     map.insert("local".to_string(), upload_bytes(size, settings));
     if storage_id != "local" {
@@ -62,9 +66,8 @@ pub fn reserved_by_location(
         }
     }
     {
-        let mut stmt = conn.prepare(
-            "SELECT params FROM jobs WHERE status IN ('queued', 'running', 'paused')",
-        )?;
+        let mut stmt = conn
+            .prepare("SELECT params FROM jobs WHERE status IN ('queued', 'running', 'paused')")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         for row in rows {
             if let Ok(val) = serde_json::from_str::<Value>(&row?) {
@@ -130,7 +133,8 @@ pub fn storage_snapshot(
     };
     let warn_bytes = settings.storage_warning_mb * MIB;
     let low = (warn_bytes > 0 && effective_free < warn_bytes)
-        || (settings.storage_warning_percent > 0 && pct_free < settings.storage_warning_percent as f64);
+        || (settings.storage_warning_percent > 0
+            && pct_free < settings.storage_warning_percent as f64);
 
     let mut locations = Vec::new();
     let mut keys = vec!["local".to_string()];
@@ -170,10 +174,10 @@ pub fn storage_snapshot(
         }));
     }
 
-    let enough = locations
-        .iter()
-        .all(|l| l.get("required").and_then(|v| v.as_u64()).unwrap_or(0) == 0
-            || l.get("enough").and_then(|v| v.as_bool()).unwrap_or(false));
+    let enough = locations.iter().all(|l| {
+        l.get("required").and_then(|v| v.as_u64()).unwrap_or(0) == 0
+            || l.get("enough").and_then(|v| v.as_bool()).unwrap_or(false)
+    });
 
     Ok(json!({
         "disk": { "total": total, "used": used, "free": free },

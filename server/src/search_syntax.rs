@@ -157,7 +157,9 @@ pub fn parse_search(query: &str) -> ApiResult<ParsedSearch> {
                     val.push(ch);
                 }
             }
-            if !closed || (pos < bytes.len() && !query[pos..].chars().next().unwrap().is_whitespace()) {
+            if !closed
+                || (pos < bytes.len() && !query[pos..].chars().next().unwrap().is_whitespace())
+            {
                 return Err(invalid_token(&query[start..]));
             }
             val
@@ -217,7 +219,10 @@ pub fn rename_query_tag(query: &str, old: &str, new: &str) -> String {
 
 pub fn parse_auto_group(key: &str) -> ApiResult<(&str, &str)> {
     let Some((kind, value)) = key.split_once(':') else {
-        return Err(ApiError::bad_request("无效的自动分组条件", "auto_group_invalid"));
+        return Err(ApiError::bad_request(
+            "无效的自动分组条件",
+            "auto_group_invalid",
+        ));
     };
     let valid = match kind {
         "year" => {
@@ -229,18 +234,29 @@ pub fn parse_auto_group(key: &str) -> ApiResult<(&str, &str)> {
             value.len() == 7
                 && value.as_bytes()[4] == b'-'
                 && value[..4].parse::<u16>().is_ok_and(|y| y > 0)
-                && value[5..].parse::<u8>().is_ok_and(|m| (1..=12).contains(&m))
+                && value[5..]
+                    .parse::<u8>()
+                    .is_ok_and(|m| (1..=12).contains(&m))
         }
         "device" => {
             value == "unknown"
-                || (value.len() == 64 && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+                || (value.len() == 64
+                    && value
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
         }
-        "resolution" => matches!(value, "portrait" | "landscape" | "square" | "4k" | "unknown"),
+        "resolution" => matches!(
+            value,
+            "portrait" | "landscape" | "square" | "4k" | "unknown"
+        ),
         "date" => value == "unknown",
         _ => false,
     };
     if !valid {
-        return Err(ApiError::bad_request("无效的自动分组条件", "auto_group_invalid"));
+        return Err(ApiError::bad_request(
+            "无效的自动分组条件",
+            "auto_group_invalid",
+        ));
     }
     Ok((kind, value))
 }
@@ -289,8 +305,14 @@ mod tests {
     #[test]
     fn validates_auto_group_keys() {
         assert_eq!(parse_auto_group("year:2026").unwrap(), ("year", "2026"));
-        assert_eq!(parse_auto_group("month:2026-12").unwrap(), ("month", "2026-12"));
-        assert_eq!(parse_auto_group("resolution:4k").unwrap(), ("resolution", "4k"));
+        assert_eq!(
+            parse_auto_group("month:2026-12").unwrap(),
+            ("month", "2026-12")
+        );
+        assert_eq!(
+            parse_auto_group("resolution:4k").unwrap(),
+            ("resolution", "4k")
+        );
         assert!(parse_auto_group("month:2026-13").is_err());
     }
 }

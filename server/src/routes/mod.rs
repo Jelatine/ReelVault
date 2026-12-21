@@ -22,7 +22,10 @@ pub mod videos;
 use axum::{
     Router,
     extract::State,
-    http::{HeaderMap, HeaderValue, StatusCode, Uri, header::{CACHE_CONTROL, CONTENT_TYPE}},
+    http::{
+        HeaderMap, HeaderValue, StatusCode, Uri,
+        header::{CACHE_CONTROL, CONTENT_TYPE},
+    },
     response::{IntoResponse, Response},
 };
 use std::path::PathBuf;
@@ -55,11 +58,15 @@ pub fn api_router() -> Router<AppState> {
 
 pub async fn spa_fallback(State(state): State<AppState>, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
-    if path.starts_with("api/") || path == "api" || matches!(path.trim_end_matches('/'), "docs" | "redoc") {
+    if path.starts_with("api/")
+        || path == "api"
+        || matches!(path.trim_end_matches('/'), "docs" | "redoc")
+    {
         return ApiError::not_found("Not Found", "not_found").into_response();
     }
     let Some(root) = state.static_dir.as_ref() else {
-        return ApiError::not_found("Frontend static assets not found", "not_found").into_response();
+        return ApiError::not_found("Frontend static assets not found", "not_found")
+            .into_response();
     };
 
     let candidate: Option<PathBuf> = if path.is_empty() {

@@ -60,7 +60,10 @@ pub fn encode_path(settings: &Settings, path: &Path, storage_id: &str) -> String
     } else if let Some(entry) = settings.storage_locations.get(storage_id)
         && let Ok(rel) = path.strip_prefix(&entry.path)
     {
-        return format!("volumes/{storage_id}/{}", rel.to_string_lossy().replace('\\', "/"));
+        return format!(
+            "volumes/{storage_id}/{}",
+            rel.to_string_lossy().replace('\\', "/")
+        );
     }
     path.to_string_lossy().replace('\\', "/")
 }
@@ -96,7 +99,10 @@ pub fn register_root(
         return Err("存储目录不能重叠或包含主数据目录".to_string());
     }
     for existing in settings.storage_locations.values() {
-        let ex_canon = existing.path.canonicalize().unwrap_or_else(|_| existing.path.clone());
+        let ex_canon = existing
+            .path
+            .canonicalize()
+            .unwrap_or_else(|_| existing.path.clone());
         if paths_overlap(&resolved, &ex_canon) {
             return Err("存储目录不能与已有位置重叠".to_string());
         }
@@ -108,7 +114,11 @@ pub fn register_root(
             .unwrap_or_default()
             .trim()
             .to_string();
-        if existing_id.len() == 32 && existing_id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        if existing_id.len() == 32
+            && existing_id
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
             if settings.storage_locations.contains_key(&existing_id) {
                 return Err("该存储位置已注册".to_string());
             }

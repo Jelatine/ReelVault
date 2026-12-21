@@ -112,7 +112,9 @@ impl LoginLimiter {
 
     pub fn fail(&self, key: &str) {
         let mut map = self.inner.lock().expect("limiter mutex poisoned");
-        map.entry(key.to_string()).or_default().push_back(Utc::now());
+        map.entry(key.to_string())
+            .or_default()
+            .push_back(Utc::now());
     }
 
     pub fn success(&self, key: &str) {
@@ -232,7 +234,10 @@ fn host_is_loopback(headers: &HeaderMap) -> bool {
     } else {
         raw.split(':').next().unwrap_or("")
     };
-    matches!(host.to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1" | "::1")
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "localhost" | "127.0.0.1" | "::1"
+    )
 }
 
 /// Strict loopback check matching `local_play.py`: peer IP must be loopback, Host must be
@@ -295,10 +300,7 @@ pub fn ensure_local_admin(conn: &Connection, settings: &Settings) -> ApiResult<U
         .filter(|s| !s.is_empty())
         .unwrap_or("admin")
         .to_string();
-    let password = settings
-        .admin_password
-        .clone()
-        .unwrap_or_else(new_token);
+    let password = settings.admin_password.clone().unwrap_or_else(new_token);
     let pw_hash = hash_password(&password)?;
     let now = format_sqlite_dt(Utc::now());
     conn.execute(
@@ -401,7 +403,10 @@ fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRow> {
     })
 }
 
-pub fn lookup_session(conn: &Connection, token: Option<&str>) -> rusqlite::Result<Option<SessionRow>> {
+pub fn lookup_session(
+    conn: &Connection,
+    token: Option<&str>,
+) -> rusqlite::Result<Option<SessionRow>> {
     let Some(token) = token.filter(|t| !t.is_empty()) else {
         return Ok(None);
     };
@@ -498,10 +503,15 @@ impl FromRequestParts<AppState> for AuthUser {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let peer = peer_ip_from_parts(parts);
-        let settings = state.settings.read().expect("settings lock poisoned").clone();
+        let settings = state
+            .settings
+            .read()
+            .expect("settings lock poisoned")
+            .clone();
         let token = extract_cookie(&parts.headers, COOKIE_NAME);
         let ip = client_ip(peer, &parts.headers);
-        let allow_local_bypass = settings.local_no_auth && is_loopback_request(peer, &parts.headers);
+        let allow_local_bypass =
+            settings.local_no_auth && is_loopback_request(peer, &parts.headers);
 
         state.db.write(|conn| {
             if let Some(sess) = lookup_session(conn, token.as_deref())? {
@@ -545,7 +555,10 @@ impl FromRequestParts<AppState> for AuthUser {
                 }
             }
 
-            Ok(Err(ApiError::unauthorized("请先登录", "authentication_required")))
+            Ok(Err(ApiError::unauthorized(
+                "请先登录",
+                "authentication_required",
+            )))
         })?
     }
 }

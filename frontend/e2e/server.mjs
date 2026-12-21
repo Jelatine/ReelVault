@@ -1,14 +1,17 @@
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
 // Each run owns a fresh library; never reuse a developer's database or credentials.
 const data = mkdtempSync(resolve(tmpdir(), 'reelvault-e2e-'))
 const incoming = mkdtempSync(resolve(tmpdir(), 'reelvault-incoming-'))
-const backend = resolve('../backend')
-const server = spawn(resolve(backend, '.venv/bin/python'), ['-m', 'reelvault'], {
-  cwd: backend,
+const exe = process.platform === 'win32' ? 'reelvault.exe' : 'reelvault'
+const releaseBin = resolve('../server/target/release', exe)
+const debugBin = resolve('../server/target/debug', exe)
+const bin = existsSync(releaseBin) ? releaseBin : debugBin
+const server = spawn(bin, [], {
+  cwd: resolve('..'),
   stdio: 'inherit',
   env: {
     ...process.env,

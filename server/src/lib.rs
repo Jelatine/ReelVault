@@ -118,14 +118,18 @@ fn apply_runtime_settings(db: &Db, settings: &mut Settings) -> Result<(), String
             .optional()?
             && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
         {
-            if let Some(locs) = val
-                .get("storage_locations")
-                .and_then(|v| serde_json::from_value::<std::collections::BTreeMap<String, StorageRoot>>(v.clone()).ok())
-            {
+            if let Some(locs) = val.get("storage_locations").and_then(|v| {
+                serde_json::from_value::<std::collections::BTreeMap<String, StorageRoot>>(v.clone())
+                    .ok()
+            }) {
                 settings.storage_locations = locs;
             }
             if let Some(def) = val.get("storage_default").and_then(|v| v.as_str()) {
-                settings.storage_default = if def == "s3" { "local".to_string() } else { def.to_string() };
+                settings.storage_default = if def == "s3" {
+                    "local".to_string()
+                } else {
+                    def.to_string()
+                };
             }
         }
         Ok(())
@@ -135,7 +139,9 @@ fn apply_runtime_settings(db: &Db, settings: &mut Settings) -> Result<(), String
 
 impl AppState {
     pub fn initialize(mut settings: Settings) -> Result<Self, String> {
-        settings.ensure_dirs().map_err(|e| format!("failed creating data dirs: {e}"))?;
+        settings
+            .ensure_dirs()
+            .map_err(|e| format!("failed creating data dirs: {e}"))?;
         let db = Db::open(&settings.db_path())?;
         apply_runtime_settings(&db, &mut settings)?;
         db.write(|conn| {
@@ -174,7 +180,10 @@ impl AppState {
 pub fn build_app(state: AppState) -> Router {
     routes::api_router()
         .fallback(routes::spa_fallback)
-        .layer(middleware::from_fn_with_state(state.clone(), csrf_middleware))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            csrf_middleware,
+        ))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

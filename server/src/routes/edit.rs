@@ -29,7 +29,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/videos/{video_id}/edit", post(submit_edit))
         .route("/api/jobs/batch", post(batch_edit))
-        .route("/api/videos/{video_id}/recreate", post(recreate_from_history))
+        .route(
+            "/api/videos/{video_id}/recreate",
+            post(recreate_from_history),
+        )
 }
 
 #[derive(Deserialize)]
@@ -81,7 +84,10 @@ fn validate_edit_sources(state: &AppState, ids: &[String]) -> ApiResult<()> {
     })?
 }
 
-async fn list_presets(State(state): State<AppState>, _auth: AuthUser) -> ApiResult<Json<Vec<Value>>> {
+async fn list_presets(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+) -> ApiResult<Json<Vec<Value>>> {
     let items = state.db.read(|conn| {
         let mut stmt = conn.prepare("SELECT id, name, edit FROM edit_presets ORDER BY name ASC")?;
         let mut out = Vec::new();
@@ -111,7 +117,11 @@ async fn create_preset(
 ) -> ApiResult<Json<Value>> {
     let name = body.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 128 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "预设名称无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "预设名称无效",
+        ));
     }
     if body.edit.is_multi_source() {
         return Err(ApiError::new(
@@ -154,7 +164,11 @@ async fn update_preset(
 ) -> ApiResult<Json<Value>> {
     let name = body.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 128 || body.edit.is_multi_source() {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "预设参数无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "预设参数无效",
+        ));
     }
     body.edit
         .validate()
@@ -180,7 +194,9 @@ async fn update_preset(
     if updated == 0 {
         return Err(ApiError::not_found("预设不存在", "preset_not_found"));
     }
-    Ok(Json(json!({ "id": preset_id, "name": name, "edit": edit_val })))
+    Ok(Json(
+        json!({ "id": preset_id, "name": name, "edit": edit_val }),
+    ))
 }
 
 async fn delete_preset(
@@ -207,10 +223,16 @@ async fn submit_edit(
         .validate()
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", e))?;
     if body.edit.is_download_only() && body.output.mode == "replace" {
-        return Err(ApiError::bad_request("动图为下载文件，不能替换原视频", "animation_cannot_replace"));
+        return Err(ApiError::bad_request(
+            "动图为下载文件，不能替换原视频",
+            "animation_cannot_replace",
+        ));
     }
     if matches!(body.edit, EditOp::Composite { .. }) && body.output.mode == "replace" {
-        return Err(ApiError::bad_request("多源拼接必须另存为新视频", "composite_must_save_as"));
+        return Err(ApiError::bad_request(
+            "多源拼接必须另存为新视频",
+            "composite_must_save_as",
+        ));
     }
 
     let ids = match &mut body.edit {
@@ -228,9 +250,13 @@ async fn submit_edit(
         "edit": serde_json::to_value(&body.edit).map_err(ApiError::internal)?,
         "output": serde_json::to_value(&body.output).map_err(ApiError::internal)?,
     });
-    let job = state
-        .jobs
-        .submit("edit", params_val, ids, body.priority.clamp(0, 2), "排队等待编辑")?;
+    let job = state.jobs.submit(
+        "edit",
+        params_val,
+        ids,
+        body.priority.clamp(0, 2),
+        "排队等待编辑",
+    )?;
     let desc = state.db.read(|conn| state.jobs.describe(conn, &job))?;
     Ok(Json(desc))
 }
@@ -241,14 +267,20 @@ async fn batch_edit(
     Json(body): Json<BatchEditBody>,
 ) -> ApiResult<Json<Vec<Value>>> {
     if body.video_ids.is_empty() || body.video_ids.len() > 1000 {
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_error", "视频数量无效"));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "视频数量无效",
+        ));
     }
     let edit = match (body.edit, body.preset_id) {
         (Some(e), None) => e,
         (None, Some(pid)) => {
             let raw: Option<String> = state.db.read(|conn| {
-                conn.query_row("SELECT edit FROM edit_presets WHERE id = ?1", [pid], |r| r.get(0))
-                    .optional()
+                conn.query_row("SELECT edit FROM edit_presets WHERE id = ?1", [pid], |r| {
+                    r.get(0)
+                })
+                .optional()
             })?;
             let Some(raw) = raw else {
                 return Err(ApiError::not_found("预设不存在", "preset_not_found"));
@@ -273,7 +305,10 @@ async fn batch_edit(
         ));
     }
     if edit.is_download_only() && body.output.mode == "replace" {
-        return Err(ApiError::bad_request("动图为下载文件，不能替换原视频", "animation_cannot_replace"));
+        return Err(ApiError::bad_request(
+            "动图为下载文件，不能替换原视频",
+            "animation_cannot_replace",
+        ));
     }
 
     let mut seen = HashSet::new();
@@ -306,9 +341,14 @@ async fn recreate_from_history(
     _auth: AuthUser,
     Path(video_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let video = state.db.read(|conn| Ok(get_video(conn, &video_id, true)))??;
+    let video = state
+        .db
+        .read(|conn| Ok(get_video(conn, &video_id, true)))??;
     let Some(edit_val) = video.edit_params else {
-        return Err(ApiError::bad_request("该视频没有可重新生成的编辑记录", "history_missing"));
+        return Err(ApiError::bad_request(
+            "该视频没有可重新生成的编辑记录",
+            "history_missing",
+        ));
     };
     let edit: EditOp = serde_json::from_value(edit_val.clone())
         .map_err(|_| ApiError::bad_request("该编辑记录不再受支持", "history_missing"))?;
@@ -322,7 +362,9 @@ async fn recreate_from_history(
         })
         .filter(|v: &Vec<String>| !v.is_empty())
         .or_else(|| video.source_video_id.map(|id| vec![id]))
-        .ok_or_else(|| ApiError::bad_request("该视频没有可重新生成的编辑记录", "history_missing"))?;
+        .ok_or_else(|| {
+            ApiError::bad_request("该视频没有可重新生成的编辑记录", "history_missing")
+        })?;
 
     let job = state.jobs.submit(
         "edit",

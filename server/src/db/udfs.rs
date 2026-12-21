@@ -147,12 +147,18 @@ pub fn register_all(conn: &Connection) -> rusqlite::Result<()> {
 
     conn.create_scalar_function("reelvault_pinyin", 1, flags, |ctx| {
         let value: Option<String> = ctx.get(0)?;
-        Ok(value.as_deref().map(|s| title_pinyin(s).0).unwrap_or_default())
+        Ok(value
+            .as_deref()
+            .map(|s| title_pinyin(s).0)
+            .unwrap_or_default())
     })?;
 
     conn.create_scalar_function("reelvault_initials", 1, flags, |ctx| {
         let value: Option<String> = ctx.get(0)?;
-        Ok(value.as_deref().map(|s| title_pinyin(s).1).unwrap_or_default())
+        Ok(value
+            .as_deref()
+            .map(|s| title_pinyin(s).1)
+            .unwrap_or_default())
     })?;
 
     conn.create_scalar_function("reelvault_device", 2, flags, |ctx| {

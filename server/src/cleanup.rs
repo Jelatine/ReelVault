@@ -66,24 +66,31 @@ fn path_size(path: &Path) -> u64 {
 
 fn collect(conn: &Connection, settings: &Settings) -> ApiResult<CleanupPlan> {
     let legacy_audit_events = if Db::table_exists(conn, "audit_events")? {
-        conn.query_row("SELECT COUNT(*) FROM audit_events", [], |r| r.get::<_, i64>(0))? as usize
+        conn.query_row("SELECT COUNT(*) FROM audit_events", [], |r| {
+            r.get::<_, i64>(0)
+        })? as usize
     } else {
         0
     };
     let legacy_subtitle_tracks = if Db::table_exists(conn, "subtitle_tracks")? {
-        conn.query_row("SELECT COUNT(*) FROM subtitle_tracks", [], |r| r.get::<_, i64>(0))? as usize
+        conn.query_row("SELECT COUNT(*) FROM subtitle_tracks", [], |r| {
+            r.get::<_, i64>(0)
+        })? as usize
     } else {
         0
     };
     let legacy_subtitle_cues = if Db::table_exists(conn, "subtitle_cues")? {
-        conn.query_row("SELECT COUNT(*) FROM subtitle_cues", [], |r| r.get::<_, i64>(0))? as usize
+        conn.query_row("SELECT COUNT(*) FROM subtitle_cues", [], |r| {
+            r.get::<_, i64>(0)
+        })? as usize
     } else {
         0
     };
 
     let mut legacy_subtitle_asset_ids = Vec::new();
     {
-        let mut stmt = conn.prepare("SELECT id, file_path FROM media_assets WHERE kind = 'subtitle'")?;
+        let mut stmt =
+            conn.prepare("SELECT id, file_path FROM media_assets WHERE kind = 'subtitle'")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         for row in rows {
             let (id, rel) = row?;
@@ -137,7 +144,13 @@ fn collect(conn: &Connection, settings: &Settings) -> ApiResult<CleanupPlan> {
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         for row in rows {
             let (vid, generation) = row?;
-            keep_hls.insert(settings.derived_dir().join(vid).join("hls").join(generation));
+            keep_hls.insert(
+                settings
+                    .derived_dir()
+                    .join(vid)
+                    .join("hls")
+                    .join(generation),
+            );
         }
     }
 
@@ -189,15 +202,16 @@ fn collect(conn: &Connection, settings: &Settings) -> ApiResult<CleanupPlan> {
         }
     }
 
-    if !has_active_jobs
-        && let Ok(entries) = fs::read_dir(settings.tmp_dir())
-    {
+    if !has_active_jobs && let Ok(entries) = fs::read_dir(settings.tmp_dir()) {
         for entry in entries.flatten() {
             let path = entry.path();
             let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if !(name.starts_with("job-") || name.starts_with("frame-") || name.starts_with("import-")) {
+            if !(name.starts_with("job-")
+                || name.starts_with("frame-")
+                || name.starts_with("import-"))
+            {
                 continue;
             }
             if !seen.insert(path.clone()) {

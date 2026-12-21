@@ -122,14 +122,29 @@ async fn real_ffmpeg_ingest_timing_cover_hls_and_analysis() {
         .body(Body::from(raw))
         .unwrap();
     chunk_req.extensions_mut().insert(ConnectInfo(peer()));
-    assert_eq!(app.clone().oneshot(chunk_req).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(
+        app.clone().oneshot(chunk_req).await.unwrap().status(),
+        StatusCode::OK
+    );
 
-    let (s, video) = req_json(&app, Method::POST, &format!("/api/uploads/{uid}/complete"), None).await;
+    let (s, video) = req_json(
+        &app,
+        Method::POST,
+        &format!("/api/uploads/{uid}/complete"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     let vid = video["id"].as_str().unwrap().to_string();
 
     // Wait for ingest job to succeed
-    let (s, jobs) = req_json(&app, Method::GET, &format!("/api/jobs?video_id={vid}"), None).await;
+    let (s, jobs) = req_json(
+        &app,
+        Method::GET,
+        &format!("/api/jobs?video_id={vid}"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     let ingest_id = jobs[0]["id"].as_str().unwrap();
     let done = wait_job_done(&app, ingest_id).await;
@@ -146,7 +161,13 @@ async fn real_ffmpeg_ingest_timing_cover_hls_and_analysis() {
     assert!(ready_vid["waveform_url"].as_str().is_some());
 
     // Frame timing index via native Rust parser
-    let (s, timing) = req_json(&app, Method::GET, &format!("/api/videos/{vid}/timing"), None).await;
+    let (s, timing) = req_json(
+        &app,
+        Method::GET,
+        &format!("/api/videos/{vid}/timing"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     assert!(timing["total_frames"].as_u64().unwrap() >= 45);
     assert!(!timing["keyframes"].as_array().unwrap().is_empty());
@@ -163,7 +184,13 @@ async fn real_ffmpeg_ingest_timing_cover_hls_and_analysis() {
     assert!(covered["poster_url"].as_str().is_some());
 
     // Crop detect analysis job
-    let (s, crop_job) = req_json(&app, Method::POST, &format!("/api/videos/{vid}/crop-detect"), None).await;
+    let (s, crop_job) = req_json(
+        &app,
+        Method::POST,
+        &format!("/api/videos/{vid}/crop-detect"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     let crop_done = wait_job_done(&app, crop_job["id"].as_str().unwrap()).await;
     assert_eq!(crop_done["status"], "succeeded");

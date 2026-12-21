@@ -169,7 +169,12 @@ async fn setup_login_csrf_sessions_and_cleanup_work() {
     assert_eq!(initials, "lxrj");
 
     // Manual cleanup removes orphan derived directory.
-    let orphan = state.settings.read().unwrap().derived_dir().join("deadbeef");
+    let orphan = state
+        .settings
+        .read()
+        .unwrap()
+        .derived_dir()
+        .join("deadbeef");
     std::fs::create_dir_all(&orphan).unwrap();
     std::fs::write(orphan.join("poster.jpg"), vec![1u8; 256]).unwrap();
 
@@ -317,7 +322,10 @@ async fn spa_serves_assets_and_index_with_proper_cache_headers() {
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    assert_eq!(resp.headers().get(header::CACHE_CONTROL).unwrap(), "no-cache");
+    assert_eq!(
+        resp.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-cache"
+    );
 
     let req = Request::builder()
         .uri("/api/does-not-exist")
